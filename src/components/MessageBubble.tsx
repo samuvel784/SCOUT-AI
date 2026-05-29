@@ -1,8 +1,6 @@
-import { useState, memo, ComponentProps, ComponentType } from 'react';
+import { useState, memo, lazy, Suspense, ComponentProps, ComponentType } from 'react';
 import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { 
   User, Copy, Check, Trash2, 
   RefreshCw, AlertCircle, Zap, Sparkles
@@ -10,6 +8,8 @@ import {
 import { Message } from '../store/useChatStore';
 import { cn } from '../utils';
 import { format } from 'date-fns';
+
+const CodeBlock = lazy(() => import('./CodeBlock').then(m => ({ default: m.CodeBlock })));
 
 const autoLinkUrls = (text: string): string => {
   const placeholders: string[] = [];
@@ -42,48 +42,6 @@ const DEFAULT_QUICK_REPLIES = [
   "Visit Portfolio",
   "What can you help with?"
 ];
-
-const CodeBlock = memo(({ language, value }: { language: string; value: string }) => {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(value).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className="relative group my-6 rounded-2xl overflow-hidden border border-black/10 dark:border-white/10 shadow-sm">
-      <div className="flex items-center justify-between px-5 py-3 bg-black/5 dark:bg-white/5 border-b border-black/10 dark:border-white/10">
-        <span className="text-[10px] font-mono font-black text-black/40 dark:text-white/40 uppercase tracking-[0.2em]">
-          {language || 'code'}
-        </span>
-        <button
-          onClick={handleCopy}
-          className="p-2 text-black/40 dark:text-white/40 hover:text-black dark:hover:text-white transition-all"
-          aria-label="Copy code"
-        >
-          {copied ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
-        </button>
-      </div>
-      <SyntaxHighlighter
-        language={language || 'text'}
-        style={vscDarkPlus}
-        showLineNumbers={true}
-        customStyle={{
-          margin: 0,
-          padding: '1.5rem',
-          fontSize: '0.85rem',
-          backgroundColor: 'transparent',
-        }}
-      >
-        {value}
-      </SyntaxHighlighter>
-    </div>
-  );
-});
-
-CodeBlock.displayName = 'CodeBlock';
 
 type CodeProps = ComponentProps<'code'> & {
   inline?: boolean;
@@ -171,10 +129,12 @@ export const MessageBubble = memo(({ msg, onRetry, onDelete, onQuickReply, quick
                   code({ inline, className, children, ...props }: CodeProps) {
                     const match = /language-(\w+)/.exec(className || '');
                     return !inline && match ? (
-                      <CodeBlock
-                        language={match[1]}
-                        value={String(children).replace(/\n$/, '')}
-                      />
+                      <Suspense fallback={<div className="my-6 p-5 rounded-2xl border border-black/10 dark:border-white/10 text-sm text-black/40 dark:text-white/40">Loading code...</div>}>
+                        <CodeBlock
+                          language={match[1]}
+                          value={String(children).replace(/\n$/, '')}
+                        />
+                      </Suspense>
                     ) : (
                       <code className={className} {...props}>
                         {children}

@@ -12,7 +12,7 @@ interface GeminiResponse {
 }
 
 const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent';
-const MAX_RETRIES = 5;
+const MAX_RETRIES = 2;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,7 +37,7 @@ export async function callGeminiAPI(
     },
   };
 
-  const TIMEOUT_MS = 30_000;
+  const TIMEOUT_MS = 8_000;
 
   let attempt = 0;
   let lastError: Error | null = null;

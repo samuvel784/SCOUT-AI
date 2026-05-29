@@ -92,7 +92,7 @@ interface GeminiResponse {
 }
 
 const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent';
-const MAX_RETRIES = 5;
+const MAX_RETRIES = 2;
 
 const RETRY_DELAY_RE = /[Rr]etry\s+in\s+([\d.]+)\s*s(?:ec(?:ond)?s?)?/;
 
@@ -115,7 +115,7 @@ async function callGeminiAPI(
     },
   };
 
-  const TIMEOUT_MS = 30_000;
+  const TIMEOUT_MS = 8_000;
 
   let attempt = 0;
   let lastError: Error | null = null;
@@ -282,7 +282,7 @@ async function fetchGitHubContext(config?: Partial<GitHubConfig>): Promise<strin
 
   try {
     const listController = new AbortController();
-    const listTimeout = setTimeout(() => listController.abort(), 15_000);
+    const listTimeout = setTimeout(() => listController.abort(), 8_000);
     const listResp = await fetch(apiUrl, { headers, signal: listController.signal });
     clearTimeout(listTimeout);
     if (listResp.status === 404) {
@@ -305,7 +305,7 @@ async function fetchGitHubContext(config?: Partial<GitHubConfig>): Promise<strin
       mdFiles.map(async f => {
         if (!f.download_url) return `=== ${f.name} ===\n(file not available)`;
         const fileController = new AbortController();
-        const fileTimeout = setTimeout(() => fileController.abort(), 15_000);
+        const fileTimeout = setTimeout(() => fileController.abort(), 8_000);
         const resp = await fetch(f.download_url, { headers: { 'User-Agent': 'scout-ai/1.0' }, signal: fileController.signal });
         clearTimeout(fileTimeout);
         const text = resp.ok ? await resp.text() : '(failed to fetch)';
@@ -446,18 +446,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ error: 'Too many requests. Slow down.' });
   }
 
+  // Safety timeout — Vercel Hobby kills at 10s, respond before that
+  let responded = false;
+  const safetyTimer = setTimeout(() => {
+    if (!responded) {
+      responded = true;
+      res.status(504).json({ error: 'Service timed out. Try again.' });
+    }
+  }, 9_000);
+
   try {
     const { message, history = [], freshContext }: RequestBody = req.body;
 
     if (!message || typeof message !== 'string' || message.trim().length === 0) {
+      responded = true;
       return res.status(400).json({ error: 'Message is required.' });
     }
 
     if (message.length > 10000) {
+      responded = true;
       return res.status(400).json({ error: 'Message is too long. Keep it under 10,000 characters.' });
     }
 
     if (!Array.isArray(history) || !history.every(h => h.role === 'user' || h.role === 'model')) {
+      responded = true;
       return res.status(400).json({ error: 'Invalid history format.' });
     }
 
@@ -466,6 +478,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       console.error('GEMINI_API_KEY is not set in environment variables');
+      responded = true;
       return res.status(500).json({ error: 'Server configuration error.' });
     }
 
@@ -499,14 +512,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (!sanitized || containsSystemPrompt(sanitized)) {
       console.log('[chat] Empty or leaked response — returning fallback');
+      responded = true;
       return res.status(200).json({ response: "I'm here to help with Sam's projects. Let me know what you'd like to know about them." });
     }
 
+    responded = true;
     return res.status(200).json({ response: sanitized });
 
   } catch (error: unknown) {
     const err = error as Error;
     console.error('Chat API Error:', err);
+    responded = true;
     return res.status(500).json({ error: friendlyError(err?.message || '') });
+  } finally {
+    clearTimeout(safetyTimer);
   }
 }

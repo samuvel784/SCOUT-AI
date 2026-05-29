@@ -55,7 +55,7 @@ export async function fetchGitHubContext(config?: Partial<GitHubConfig>): Promis
 
   try {
     const listController = new AbortController();
-    const listTimeout = setTimeout(() => listController.abort(), 15_000);
+    const listTimeout = setTimeout(() => listController.abort(), 8_000);
     const listResp = await fetch(apiUrl, { headers, signal: listController.signal });
     clearTimeout(listTimeout);
     if (listResp.status === 404) {
@@ -78,7 +78,7 @@ export async function fetchGitHubContext(config?: Partial<GitHubConfig>): Promis
       mdFiles.map(async f => {
         if (!f.download_url) return `=== ${f.name} ===\n(file not available)`;
         const fileController = new AbortController();
-        const fileTimeout = setTimeout(() => fileController.abort(), 15_000);
+        const fileTimeout = setTimeout(() => fileController.abort(), 8_000);
         const resp = await fetch(f.download_url, { headers: { 'User-Agent': 'scout-ai/1.0' }, signal: fileController.signal });
         clearTimeout(fileTimeout);
         const text = resp.ok ? await resp.text() : '(failed to fetch)';
@@ -111,7 +111,7 @@ export async function fetchContextFileNames(config?: Partial<GitHubConfig>): Pro
 
   try {
     const listController = new AbortController();
-    const listTimeout = setTimeout(() => listController.abort(), 15_000);
+    const listTimeout = setTimeout(() => listController.abort(), 8_000);
     const listResp = await fetch(apiUrl, { headers, signal: listController.signal });
     clearTimeout(listTimeout);
 
