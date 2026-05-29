@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { fetchGitHubContext } from '../lib/fetchContext';
+import { fetchGitHubContext, clearContextCache } from '../lib/fetchContext';
 import { callGeminiAPI, friendlyError, sanitizeOutput } from '../lib/secure-api';
 import { buildSystemPrompt, PERSONA_FINGERPRINTS } from '../lib/persona';
 
@@ -36,6 +36,14 @@ function checkRateLimit(ip: string): boolean {
   if (bucket.tokens <= 0) return false;
   bucket.tokens--;
   rateLimitMap.set(ip, bucket);
+
+  if (rateLimitMap.size > 100) {
+    const cutoff = now - RATE_LIMIT_WINDOW_MS * 2;
+    for (const [key, b] of rateLimitMap) {
+      if (b.lastRefill < cutoff) rateLimitMap.delete(key);
+    }
+  }
+
   return true;
 }
 
@@ -47,6 +55,7 @@ interface Message {
 interface RequestBody {
   message: string;
   history?: Message[];
+  freshContext?: boolean;
 }
 
 const MAX_BODY_SIZE = 50_000;
@@ -113,7 +122,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { message, history = [] }: RequestBody = req.body;
+    const { message, history = [], freshContext }: RequestBody = req.body;
 
     if (!message || typeof message !== 'string' || message.trim().length === 0) {
       return res.status(400).json({ error: 'Message is required.' });
@@ -126,6 +135,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!Array.isArray(history) || !history.every(h => h.role === 'user' || h.role === 'model')) {
       return res.status(400).json({ error: 'Invalid history format.' });
     }
+
+    if (freshContext) clearContextCache();
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
@@ -142,7 +153,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const systemPrompt = buildSystemPrompt(context);
 
-    const contents = history.slice(-10).map((h) => ({
+    const contents = history.slice(-20).map((h) => ({
       role: h.role,
       parts: [{ text: h.content }],
     }));

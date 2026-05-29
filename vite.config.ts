@@ -2,7 +2,7 @@ import { defineConfig, loadEnv, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import type { Connect, Plugin } from 'vite'
-import { fetchGitHubContext } from './lib/fetchContext'
+import { fetchGitHubContext, clearContextCache } from './lib/fetchContext'
 import { callGeminiAPI, sanitizeOutput } from './lib/secure-api'
 import { buildSystemPrompt } from './lib/persona'
 
@@ -29,6 +29,44 @@ export default defineConfig(({ mode }) => {
     ],
   }
 })
+
+const jsonHeaders = { 'Content-Type': 'application/json' } satisfies Record<string, string>
+
+// ── Dev rate limiter ──
+const RATE_LIMIT_WINDOW_MS = 60_000
+const RATE_LIMIT_MAX_REQUESTS = 20
+const rateLimitMap = new Map<string, { tokens: number; lastRefill: number }>()
+
+function getRateLimitBucket(ip: string): { tokens: number; lastRefill: number } {
+  const now = Date.now()
+  const bucket = rateLimitMap.get(ip)
+  if (!bucket || now - bucket.lastRefill >= RATE_LIMIT_WINDOW_MS) {
+    return { tokens: RATE_LIMIT_MAX_REQUESTS, lastRefill: now }
+  }
+  return bucket
+}
+
+function checkRateLimit(ip: string): boolean {
+  const bucket = getRateLimitBucket(ip)
+  const now = Date.now()
+  const elapsed = now - bucket.lastRefill
+  const refill = Math.floor(elapsed / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_MAX_REQUESTS
+  bucket.tokens = Math.min(RATE_LIMIT_MAX_REQUESTS, bucket.tokens + refill)
+  bucket.lastRefill = now
+
+  if (bucket.tokens <= 0) return false
+  bucket.tokens--
+  rateLimitMap.set(ip, bucket)
+
+  if (rateLimitMap.size > 100) {
+    const cutoff = now - RATE_LIMIT_WINDOW_MS * 2
+    for (const [key, b] of rateLimitMap) {
+      if (b.lastRefill < cutoff) rateLimitMap.delete(key)
+    }
+  }
+
+  return true
+}
 
 function createDevApiProxy(apiKey: string, env: Record<string, string>): Plugin {
   return {
@@ -58,8 +96,16 @@ async function handleProxyRequest(
   }
 
   if (req.method !== 'POST') {
-    res.writeHead(405, { 'Content-Type': 'application/json' } as any)
+    res.writeHead(405, jsonHeaders)
     res.end(JSON.stringify({ error: 'Method not allowed.' }))
+    return
+  }
+
+  // ── Rate limiting ──
+  const ip = (req.headers['x-forwarded-for'] as string || '').split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1'
+  if (!checkRateLimit(ip)) {
+    res.writeHead(429, jsonHeaders)
+    res.end(JSON.stringify({ error: 'Too many requests. Slow down.' }))
     return
   }
 
@@ -69,37 +115,39 @@ async function handleProxyRequest(
   } catch (parseErr: unknown) {
     const msg = (parseErr as Error).message
     console.error('[dev-proxy] parseBody failed:', msg)
-    res.writeHead(400, { 'Content-Type': 'application/json' } as any)
+    res.writeHead(400, jsonHeaders)
     res.end(JSON.stringify({ error: 'Invalid request body.' }))
     return
   }
 
-  const { message, history = [] } = body
+  const { message, history = [], freshContext } = body
 
   if (!message || typeof message !== 'string' || message.trim().length === 0) {
-    res.writeHead(400, { 'Content-Type': 'application/json' } as any)
+    res.writeHead(400, jsonHeaders)
     res.end(JSON.stringify({ error: 'Message is required.' }))
     return
   }
 
   if (message.length > 10000) {
-    res.writeHead(400, { 'Content-Type': 'application/json' } as any)
+    res.writeHead(400, jsonHeaders)
     res.end(JSON.stringify({ error: 'Message is too long. Keep it under 10,000 characters.' }))
     return
   }
 
   if (!Array.isArray(history) || !history.every((h: any) => h.role === 'user' || h.role === 'model')) {
-    res.writeHead(400, { 'Content-Type': 'application/json' } as any)
+    res.writeHead(400, jsonHeaders)
     res.end(JSON.stringify({ error: 'Invalid history format.' }))
     return
   }
 
   if (!apiKey) {
     console.error('[dev-proxy] GEMINI_API_KEY is not set — check .env file')
-    res.writeHead(500, { 'Content-Type': 'application/json' } as any)
+    res.writeHead(500, jsonHeaders)
     res.end(JSON.stringify({ error: 'Server configuration error.' }))
     return
   }
+
+  if (freshContext) clearContextCache()
 
   let context: string
   try {
@@ -117,7 +165,7 @@ async function handleProxyRequest(
 
   const systemPrompt = buildSystemPrompt(context)
 
-  const contents = (history as Array<{ role: string; content: string }>).slice(-10).map((h) => ({
+  const contents = (history as Array<{ role: string; content: string }>).slice(-20).map((h) => ({
     role: h.role,
     parts: [{ text: h.content }],
   }))
@@ -139,14 +187,14 @@ async function handleProxyRequest(
     const userMsg = msg.includes('quota') || msg.includes('RESOURCE_EXHAUSTED')
       ? 'Rate limited by API. The AI is retrying automatically — please wait.'
       : 'Something went wrong. Try again.'
-    res.writeHead(500, { 'Content-Type': 'application/json' } as any)
+    res.writeHead(500, jsonHeaders)
     res.end(JSON.stringify({ error: userMsg }))
     return
   }
 
   const sanitized = sanitizeOutput(responseText)
 
-  res.writeHead(200, { 'Content-Type': 'application/json' } as any)
+  res.writeHead(200, jsonHeaders)
   res.end(JSON.stringify({ response: sanitized }))
 }
 

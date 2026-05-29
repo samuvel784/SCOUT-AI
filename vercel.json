@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/chat.ts": {
+      "includeFiles": "lib/**"
+    }
+  },
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ],

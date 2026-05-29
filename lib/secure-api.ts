@@ -37,16 +37,24 @@ export async function callGeminiAPI(
     },
   };
 
+  const TIMEOUT_MS = 30_000;
+
   let attempt = 0;
   let lastError: Error | null = null;
 
   while (attempt < MAX_RETRIES) {
     try {
+      const timeoutController = new AbortController();
+      const timeoutId = setTimeout(() => timeoutController.abort(), TIMEOUT_MS);
+
       const response = await fetch(`${API_URL}?key=${apiKey}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        signal: timeoutController.signal,
       });
+
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -74,7 +82,7 @@ export async function callGeminiAPI(
       return generatedText;
     } catch (error: unknown) {
       const err = error as Error & { name?: string };
-      if (err.name === 'AbortError') throw new Error('Request cancelled.');
+      if (err.name === 'AbortError') throw new Error('Request timed out. Try again.');
       const isNonRetryable = err.message?.includes('400') || err.message?.includes('401') || err.message?.includes('403') || err.message?.includes('404');
       if (isNonRetryable) throw err;
       lastError = err;

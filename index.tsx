@@ -12,8 +12,6 @@ import { generateAIResponse } from './src/services/geminiService';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { TypingIndicator } from './src/components/TypingIndicator';
 import { WELCOME_MESSAGE } from './src/config/prompts';
-import { clearContextCache } from './lib/fetchContext';
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Error sanitizer — natural language, not bot-speak
 // ─────────────────────────────────────────────────────────────────────────────
@@ -56,7 +54,6 @@ const ChatView = ({
   messagesEndRef,
   onStartChat,
   isLoading,
-  isUsingTool,
   onDeleteMessage,
   onRetryMessage,
   onQuickReply,
@@ -66,7 +63,6 @@ const ChatView = ({
   messagesEndRef: React.RefObject<HTMLDivElement | null>;
   onStartChat: () => void;
   isLoading: boolean;
-  isUsingTool: boolean;
   onDeleteMessage: (id: string) => void;
   onRetryMessage: () => void;
   onQuickReply: (text: string) => void;
@@ -105,7 +101,7 @@ const ChatView = ({
           ))}
           {isLoading && (
             <div className="px-4 md:px-8">
-              <TypingIndicator isUsingTool={isUsingTool} />
+              <TypingIndicator />
             </div>
           )}
           <div ref={messagesEndRef} className="h-4" />
@@ -121,7 +117,6 @@ const ChatView = ({
 const App = () => {
   const { theme, toggleTheme, messages, addMessage, updateMessage, deleteMessage, clearMessages } = useChatStore();
   const [isLoading, setIsLoading] = useState(false);
-  const [isUsingTool, setIsUsingTool] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasStartedChat, setHasStartedChat] = useState(false);
   const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -156,12 +151,14 @@ const App = () => {
     }
   }, [theme]);
 
+  const knowledgeDeletedRef = useRef(knowledgeDeleted);
+  knowledgeDeletedRef.current = knowledgeDeleted;
+
   const handleStop = () => {
     if (abortController) {
       abortController.abort();
       setAbortController(null);
       setIsLoading(false);
-      setIsUsingTool(false);
     }
   };
 
@@ -200,7 +197,7 @@ const App = () => {
     }
   };
 
-  const handleSendMessage = async (content: string, isRetry = false) => {
+  const handleSendMessage = useCallback(async (content: string, isRetry = false) => {
     setError(null);
     setIsLoading(true);
     const startTime = Date.now();
@@ -224,12 +221,11 @@ const App = () => {
 
       await generateAIResponse(content, history, {
         onChunk: (chunk: string) => {
-          if (chunk.startsWith('__TOOL_USE_START__')) { setIsUsingTool(true); return; }
-          if (chunk.startsWith('__TOOL_USE_END__')) { setIsUsingTool(false); return; }
           fullResponse += chunk;
           updateMessage(botMsgId, fullResponse);
         },
         signal: controller.signal,
+        freshContext: knowledgeDeletedRef.current,
       });
 
       updateMessage(botMsgId, fullResponse, { responseTime: Date.now() - startTime });
@@ -249,10 +245,9 @@ const App = () => {
       }
     } finally {
       setIsLoading(false);
-      setIsUsingTool(false);
       setAbortController(null);
     }
-  };
+  }, [addMessage, deleteMessage, updateMessage, setError, setIsLoading, setAbortController]);
 
   return (
     <div className="flex h-screen bg-white dark:bg-black text-black dark:text-white overflow-hidden font-sans">
@@ -293,7 +288,7 @@ const App = () => {
                   <RefreshCw size={10} className={contextLoading ? 'animate-spin' : ''} />
                 </button>
                 <button
-                  onClick={() => { clearFileNames(); clearContextCache(); }}
+                  onClick={() => { clearFileNames(); }}
                   className="p-0.5 hover:text-red-500 hover:bg-red-500/10 rounded transition-all"
                   title="Clear knowledge"
                   aria-label="Clear stored knowledge"
@@ -341,7 +336,6 @@ const App = () => {
                 messages={messages}
                 messagesEndRef={messagesEndRef}
                 isLoading={isLoading}
-                isUsingTool={isUsingTool}
                 onStartChat={handleStartChat}
                 onDeleteMessage={deleteMessage}
                 onRetryMessage={handleRetry}
@@ -358,7 +352,6 @@ const App = () => {
                 onSend={handleSendMessage}
                 onStop={handleStop}
                 isLoading={isLoading}
-                isUsingTool={isUsingTool}
               />
             </div>
           </div>

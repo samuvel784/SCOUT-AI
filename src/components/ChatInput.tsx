@@ -8,12 +8,11 @@ interface ChatInputProps {
   onSend: (content: string) => void;
   onStop: () => void;
   isLoading: boolean;
-  isUsingTool?: boolean;
 }
 
 const MAX_CHARACTERS = 4000;
 
-export const ChatInput = ({ onSend, onStop, isLoading, isUsingTool }: ChatInputProps) => {
+export const ChatInput = ({ onSend, onStop, isLoading }: ChatInputProps) => {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -38,27 +37,6 @@ export const ChatInput = ({ onSend, onStop, isLoading, isUsingTool }: ChatInputP
   return (
     <div className="p-4 lg:p-6 bg-white dark:bg-black border-t border-black/5 dark:border-white/5">
       <div className="max-w-4xl mx-auto space-y-4">
-        <div className="flex items-center justify-end px-2">
-          <AnimatePresence>
-            {isUsingTool && (
-              <motion.div
-                initial={{ opacity: 0, x: 10, scale: 0.9 }}
-                animate={{ opacity: 1, x: 0, scale: 1 }}
-                exit={{ opacity: 0, x: 10, scale: 0.9 }}
-                transition={{ duration: 0.2 }}
-                className="flex items-center gap-2 px-4 py-1.5 bg-gradient-to-r from-green-500/10 to-emerald-500/10 dark:from-green-500/20 dark:to-emerald-500/20 text-green-600 dark:text-green-400 rounded-full border border-green-500/20 shadow-sm"
-              >
-                <motion.div
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
-                  className="w-1.5 h-1.5 rounded-full bg-green-500"
-                />
-                <span className="text-[9px] font-semibold uppercase tracking-wider">Searching</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
         <div className="relative group">
           <div className="absolute -inset-1 bg-gradient-to-r from-black/5 via-black/10 to-black/5 dark:from-white/5 dark:via-white/10 dark:to-white/5 rounded-[2.5rem] opacity-0 group-focus-within:opacity-100 blur-xl transition-all duration-500" />
           

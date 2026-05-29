@@ -54,7 +54,10 @@ export async function fetchGitHubContext(config?: Partial<GitHubConfig>): Promis
   };
 
   try {
-    const listResp = await fetch(apiUrl, { headers });
+    const listController = new AbortController();
+    const listTimeout = setTimeout(() => listController.abort(), 15_000);
+    const listResp = await fetch(apiUrl, { headers, signal: listController.signal });
+    clearTimeout(listTimeout);
     if (listResp.status === 404) {
       cache.set(key, { data: '', timestamp: now });
       return '';
@@ -74,7 +77,10 @@ export async function fetchGitHubContext(config?: Partial<GitHubConfig>): Promis
     const contents = await Promise.all(
       mdFiles.map(async f => {
         if (!f.download_url) return `=== ${f.name} ===\n(file not available)`;
-        const resp = await fetch(f.download_url, { headers: { 'User-Agent': 'scout-ai/1.0' } });
+        const fileController = new AbortController();
+        const fileTimeout = setTimeout(() => fileController.abort(), 15_000);
+        const resp = await fetch(f.download_url, { headers: { 'User-Agent': 'scout-ai/1.0' }, signal: fileController.signal });
+        clearTimeout(fileTimeout);
         const text = resp.ok ? await resp.text() : '(failed to fetch)';
         return `=== ${f.name} ===\n${sanitizeContext(text)}`;
       })
@@ -103,11 +109,19 @@ export async function fetchContextFileNames(config?: Partial<GitHubConfig>): Pro
     'User-Agent': 'scout-ai/1.0',
   };
 
-  const listResp = await fetch(apiUrl, { headers });
-  if (!listResp.ok) return [];
+  try {
+    const listController = new AbortController();
+    const listTimeout = setTimeout(() => listController.abort(), 15_000);
+    const listResp = await fetch(apiUrl, { headers, signal: listController.signal });
+    clearTimeout(listTimeout);
 
-  const files: Array<{ name: string; type: string }> = await listResp.json();
-  return files.filter(f => f.type === 'file' && f.name.endsWith('.md')).map(f => f.name);
+    if (!listResp.ok) return [];
+
+    const files: Array<{ name: string; type: string }> = await listResp.json();
+    return files.filter(f => f.type === 'file' && f.name.endsWith('.md')).map(f => f.name);
+  } catch {
+    return [];
+  }
 }
 
 export function clearContextCache(): void {

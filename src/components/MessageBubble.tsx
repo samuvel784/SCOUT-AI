@@ -11,8 +11,6 @@ import { Message } from '../store/useChatStore';
 import { cn } from '../utils';
 import { format } from 'date-fns';
 
-const EMPTY_PLUGINS: never[] = [];
-
 const autoLinkUrls = (text: string): string => {
   const placeholders: string[] = [];
   const protectedText = text.replace(
@@ -155,7 +153,6 @@ export const MessageBubble = memo(({ msg, onRetry, onDelete, onQuickReply, quick
             {msg.isError && <AlertCircle className="inline-block mr-2" size={16} />}
             {msg.content ? (
               <ReactMarkdown
-                remarkPlugins={EMPTY_PLUGINS}
                 components={{
                   a({ href, children, ...props }) {
                     const isExternal = href?.startsWith('http');

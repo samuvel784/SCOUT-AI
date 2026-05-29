@@ -9,6 +9,7 @@ interface ChatMessage {
 interface GenerateResponseOptions {
   onChunk?: (chunk: string) => void;
   signal?: AbortSignal;
+  freshContext?: boolean;
 }
 
 export const generateAIResponse = async (
@@ -25,6 +26,7 @@ export const generateAIResponse = async (
       body: JSON.stringify({
         message: prompt,
         history: history.slice(-CONTEXT_WINDOW_SIZE),
+        freshContext: options?.freshContext,
       }),
       signal,
     });
