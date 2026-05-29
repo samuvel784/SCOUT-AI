@@ -407,7 +407,6 @@ interface GeminiApiResponse {
 
 const MODEL_CHAIN: { id: string; tier: string }[] = [
   { id: 'gemini-2.0-flash', tier: 'free' },
-  { id: 'gemini-1.5-flash-8b', tier: 'free' },
 ];
 
 const RETRY_SECONDS_RE = /[Rr]etry\s+in\s+([\d.]+)\s*s(?:ec(?:ond)?s?)?/;
@@ -542,6 +541,29 @@ async function callGeminiWithFallback(
 // HANDLER — entry point
 // ═══════════════════════════════════════════════════════════════════════════
 
+function errorHttpStatus(err: unknown): number {
+  if (err instanceof GeminiApiError) {
+    switch (err.code) {
+      case ErrorCode.QuotaExhausted:
+      case ErrorCode.RateLimited:
+        return 429;
+      case ErrorCode.NotFound:
+        return 404;
+      case ErrorCode.ServiceUnavailable:
+        return 503;
+      case ErrorCode.Timeout:
+        return 504;
+      case ErrorCode.Auth:
+        return 401;
+      case ErrorCode.Forbidden:
+        return 403;
+      default:
+        return 500;
+    }
+  }
+  return 500;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const origin = req.headers.origin;
   const vercelUrl = process.env.VERCEL_URL;
@@ -580,7 +602,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     // ── Validate ──
     const validated = validateChatRequest(req.body);
-    if ('status' in validated) { responded = true; return res.status(validated.status).json({ error: validated.error }); }
+    if ('status' in validated) { responded = true; return res.status(validated.status).json({ success: false, error: validated.error }); }
 
     const { message, history, freshContext } = validated;
     logReq('chat', { historyLen: history.length });
@@ -597,7 +619,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (freshContext) clearContextCache();
 
     // ── Fetch context from GitHub ──
-    const MAX_CONTEXT_CHARS = 15_000;
+    const MAX_CONTEXT_CHARS = 8_000;
     let context = await fetchGitHubContext({
       username: process.env.GITHUB_USERNAME, repo: process.env.GITHUB_REPO, folder: process.env.CONTEXT_FOLDER,
     });
@@ -631,7 +653,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (responded) return;
     logErr('handler', err);
     responded = true;
-    return res.status(500).json({ success: false, error: friendlyErrorMessage(err) });
+    const status = errorHttpStatus(err);
+    return res.status(status).json({ success: false, error: friendlyErrorMessage(err) });
   } finally {
     clearTimeout(safetyTimer);
   }
