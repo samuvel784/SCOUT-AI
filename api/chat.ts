@@ -373,6 +373,7 @@ const MAX_BODY_SIZE = 50_000;
 // ─────────────────────────────────────────────────────────────────────────────
 const ALLOWED_ORIGINS: (string | RegExp)[] = [
   process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://scout-ai.vercel.app',
+  /^https:\/\/[a-z0-9-]+\.vercel\.app$/,
   'http://localhost:5173',
   'http://localhost:4173',
   /^https?:\/\/localhost(:\d+)?$/,
@@ -406,6 +407,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // ── CORS check ──
   if (origin && !isOriginAllowed(origin)) {
+    console.error(`[cors] Rejected origin: "${origin}" (VERCEL_URL: "${process.env.VERCEL_URL || 'unset'}")`);
     return res.status(403).json({ error: 'Origin not allowed.' });
   }
 
