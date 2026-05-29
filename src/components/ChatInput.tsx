@@ -8,20 +8,21 @@ interface ChatInputProps {
   onSend: (content: string) => void;
   onStop: () => void;
   isLoading: boolean;
+  quotaCooldown: number;
 }
 
 const MAX_CHARACTERS = 4000;
 
-export const ChatInput = ({ onSend, onStop, isLoading }: ChatInputProps) => {
+export const ChatInput = ({ onSend, onStop, isLoading, quotaCooldown }: ChatInputProps) => {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSend = useCallback(() => {
-    if (!input.trim() || isLoading || input.length > MAX_CHARACTERS) return;
+    if (!input.trim() || isLoading || input.length > MAX_CHARACTERS || quotaCooldown > 0) return;
     onSend(input.trim());
     setInput('');
     textareaRef.current?.focus();
-  }, [input, isLoading, onSend]);
+  }, [input, isLoading, onSend, quotaCooldown]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -48,14 +49,14 @@ export const ChatInput = ({ onSend, onStop, isLoading }: ChatInputProps) => {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Feel free to ask me anything about Samuvel's work..."
+              placeholder={quotaCooldown > 0 ? `Quota cooldown — ${quotaCooldown}s` : "Feel free to ask me anything about Samuvel's work..."}
               className={cn(
                 "flex-1 bg-transparent px-4 py-2.5 focus:outline-none font-medium resize-none scrollbar-hide text-[15px] leading-relaxed",
                 isOverLimit 
                   ? "placeholder:text-red-400/50 text-red-500" 
                   : "placeholder:text-black/25 dark:placeholder:text-white/25 text-black dark:text-white"
               )}
-              disabled={isLoading}
+              disabled={isLoading || quotaCooldown > 0}
               aria-label="Message input"
             />
             
@@ -74,12 +75,12 @@ export const ChatInput = ({ onSend, onStop, isLoading }: ChatInputProps) => {
               ) : (
                 <motion.button
                   onClick={handleSend}
-                  disabled={!input.trim() || isLoading || isOverLimit}
-                  whileHover={input.trim() && !isOverLimit ? { scale: 1.05 } : {}}
-                  whileTap={input.trim() && !isOverLimit ? { scale: 0.95 } : {}}
+                  disabled={!input.trim() || isLoading || isOverLimit || quotaCooldown > 0}
+                  whileHover={input.trim() && !isOverLimit && quotaCooldown === 0 ? { scale: 1.05 } : {}}
+                  whileTap={input.trim() && !isOverLimit && quotaCooldown === 0 ? { scale: 0.95 } : {}}
                   className={cn(
                     "p-3 rounded-full transition-all shadow-md",
-                    !input.trim() || isLoading || isOverLimit 
+                    !input.trim() || isLoading || isOverLimit || quotaCooldown > 0
                       ? 'text-black/20 dark:text-white/20 bg-black/5 dark:bg-white/5 cursor-not-allowed' 
                       : 'text-white dark:text-black bg-gradient-to-br from-black to-gray-800 dark:from-white dark:to-gray-200 hover:shadow-lg hover:shadow-black/20 dark:hover:shadow-white/20'
                   )}

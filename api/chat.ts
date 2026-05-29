@@ -60,18 +60,6 @@ function isRetryableError(err: unknown): boolean {
   return true;
 }
 
-function shouldFallback(code: ErrorCode): boolean {
-  switch (code) {
-    case ErrorCode.QuotaExhausted:
-    case ErrorCode.NotFound:
-    case ErrorCode.ServiceUnavailable:
-    case ErrorCode.Timeout:
-      return true;
-    default:
-      return false;
-  }
-}
-
 function friendlyErrorMessage(err: unknown): string {
   if (err instanceof GeminiApiError) {
     switch (err.code) {
@@ -498,43 +486,32 @@ function combineSignals(...signals: AbortSignal[]): AbortSignal {
 }
 
 async function callGeminiWithFallback(
-  apiKey: string, systemPrompt: string, contents: GeminiContent[],
+  apiKeys: string[], systemPrompt: string, contents: GeminiContent[],
   config?: { temperature?: number; topP?: number; topK?: number; maxOutputTokens?: number },
   signal?: AbortSignal,
 ): Promise<string> {
-  const models = MODEL_CHAIN;
-  const lastIndex = models.length - 1;
-  const quotaErrors: string[] = [];
+  let lastError: Error | null = null;
 
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
-    try {
-      logReq(`trying model: ${model.id}`);
-      const result = await callSingleModel(apiKey, model.id, systemPrompt, contents, config || {}, signal);
-      logOk(`model ${model.id} succeeded`);
-      return result;
-    } catch (err) {
-      if (err instanceof GeminiApiError) {
-        if (!shouldFallback(err.code) || i === lastIndex) {
-          if (err.code === ErrorCode.QuotaExhausted) {
-            quotaErrors.push(`${model.id}: quota exhausted`);
-            logWarn(`model ${model.id} quota exhausted, trying next`);
-            continue;
-          }
-          throw err;
+  for (let ki = 0; ki < apiKeys.length; ki++) {
+    const key = apiKeys[ki];
+    for (const model of MODEL_CHAIN) {
+      try {
+        logReq(`trying key ${ki + 1}/${apiKeys.length}, model: ${model.id}`);
+        const result = await callSingleModel(key, model.id, systemPrompt, contents, config || {}, signal);
+        logOk(`key ${ki + 1} succeeded on ${model.id}`);
+        return result;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (err instanceof GeminiApiError && err.code === ErrorCode.QuotaExhausted) {
+          logWarn(`key ${ki + 1} quota exhausted on ${model.id}, trying next key`);
+          break;
         }
-        logWarn(`model ${model.id} failed (${err.code}), trying next`);
-      } else {
-        if (i === lastIndex) throw err;
-        logWarn(`model ${model.id} failed unexpectedly, trying next`);
+        throw err;
       }
     }
   }
 
-  const detail = quotaErrors.length > 0
-    ? `All models exhausted: ${quotaErrors.join('; ')}`
-    : 'All models failed';
-  throw new GeminiApiError(detail, ErrorCode.QuotaExhausted);
+  throw lastError || new GeminiApiError('All API keys exhausted', ErrorCode.QuotaExhausted);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -608,9 +585,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     logReq('chat', { historyLen: history.length });
 
     // ── API key check ──
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      logErr('config', 'GEMINI_API_KEY is not set');
+    const apiKeys = [
+      process.env.GEMINI_API_KEY,
+      process.env.GEMINI_API_KEY_1,
+      process.env.GEMINI_API_KEY_2,
+      process.env.GEMINI_API_KEY_3,
+      process.env.GEMINI_API_KEY_4,
+    ].filter((k): k is string => !!k);
+    if (apiKeys.length === 0) {
+      logErr('config', 'No GEMINI_API_KEY set');
       responded = true;
       return res.status(500).json({ success: false, error: 'Server configuration error.' });
     }
@@ -619,7 +602,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (freshContext) clearContextCache();
 
     // ── Fetch context from GitHub ──
-    const MAX_CONTEXT_CHARS = 8_000;
+    const MAX_CONTEXT_CHARS = 4_000;
     let context = await fetchGitHubContext({
       username: process.env.GITHUB_USERNAME, repo: process.env.GITHUB_REPO, folder: process.env.CONTEXT_FOLDER,
     });
@@ -634,8 +617,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // ── Build Gemini contents ──
     const contents = buildGeminiContents(history, message, 20);
 
-    // ── Call Gemini with fallback chain ──
-    const responseText = await callGeminiWithFallback(apiKey, systemPrompt, contents, undefined, abortController.signal);
+    // ── Call Gemini with key rotation + fallback chain ──
+    const responseText = await callGeminiWithFallback(apiKeys, systemPrompt, contents, undefined, abortController.signal);
     logOk('gemini', { rawLength: responseText.length });
 
     // ── Sanitize output ──

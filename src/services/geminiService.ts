@@ -45,7 +45,9 @@ export const generateAIResponse = async (
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Request failed' }));
-      throw new Error(errorData.error || `Request failed with status ${response.status}`);
+      const err = new Error(errorData.error || `Request failed with status ${response.status}`);
+      (err as any).status = response.status;
+      throw err;
     }
 
     const data = await response.json();

@@ -142,7 +142,7 @@ async function handleProxyRequest(
 
   let responseText: string
   try {
-    responseText = await callGeminiWithFallback(apiKey, systemPrompt, contents)
+    responseText = await callGeminiWithFallback([apiKey], systemPrompt, contents)
     console.log('[dev-proxy] Gemini API OK (' + responseText.length + ' chars)')
   } catch (geminiErr: unknown) {
     const msg = friendlyErrorMessage(geminiErr)

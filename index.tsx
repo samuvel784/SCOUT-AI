@@ -91,6 +91,7 @@ const App = () => {
   const [error, setError] = useState<string | null>(null);
   const [hasStartedChat, setHasStartedChat] = useState(false);
   const [abortController, setAbortController] = useState<AbortController | null>(null);
+  const [quotaCooldown, setQuotaCooldown] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { fileNames, isLoading: contextLoading, loadFileNames, clearFileNames, knowledgeDeleted } = useContextStore();
 
@@ -110,6 +111,13 @@ const App = () => {
     const timer = setTimeout(() => setError(null), 5000);
     return () => clearTimeout(timer);
   }, [error]);
+
+  // Quota cooldown countdown
+  useEffect(() => {
+    if (quotaCooldown <= 0) return;
+    const timer = setTimeout(() => setQuotaCooldown(quotaCooldown - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [quotaCooldown]);
 
   // Apply theme
   useEffect(() => {
@@ -172,6 +180,7 @@ const App = () => {
 
   const handleSendMessage = useCallback(async (content: string, isRetry = false) => {
     if (isSendingRef.current) return;
+    if (quotaCooldown > 0) return;
     isSendingRef.current = true;
 
     setError(null);
@@ -202,9 +211,15 @@ const App = () => {
       updateMessage(botMsgId, response, { responseTime: Date.now() - startTime });
 
     } catch (err: unknown) {
-      const error = err as Error;
+      const error = err as Error & { status?: number };
       if (error.message === 'Cancelled.' || error.name === 'AbortError') {
         updateMessage(botMsgId, '*Response stopped.*');
+      } else if (error.status === 429) {
+        setQuotaCooldown(60);
+        const msg = 'Daily AI usage limit reached. Please try again later.';
+        console.error('[chat] Quota exhausted:', msg);
+        setError(msg);
+        updateMessage(botMsgId, msg, { isError: true });
       } else {
         console.error('[chat] Client error:', error.message);
         const msg = error.message || 'Something went wrong. Please try again.';
@@ -216,7 +231,7 @@ const App = () => {
       setAbortController(null);
       isSendingRef.current = false;
     }
-  }, [addMessage, deleteMessage, updateMessage, setError, setIsLoading, setAbortController]);
+  }, [addMessage, deleteMessage, updateMessage, setError, setIsLoading, setAbortController, quotaCooldown]);
 
   return (
     <div className="flex h-screen bg-white dark:bg-black text-black dark:text-white overflow-hidden font-sans">
@@ -321,6 +336,7 @@ const App = () => {
                 onSend={handleSendMessage}
                 onStop={handleStop}
                 isLoading={isLoading}
+                quotaCooldown={quotaCooldown}
               />
             </div>
           </div>

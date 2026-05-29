@@ -28,46 +28,6 @@ export class GeminiApiError extends Error {
   }
 }
 
-// ── Classification helpers ──
-
-export function isRetryable(code: ErrorCode): boolean {
-  switch (code) {
-    case ErrorCode.RateLimited:
-    case ErrorCode.ServiceUnavailable:
-    case ErrorCode.Timeout:
-    case ErrorCode.Network:
-      return true;
-    case ErrorCode.Auth:
-    case ErrorCode.Forbidden:
-    case ErrorCode.NotFound:
-    case ErrorCode.BadRequest:
-    case ErrorCode.QuotaExhausted:
-    case ErrorCode.NoResponse:
-    case ErrorCode.LeakedPrompt:
-    case ErrorCode.Internal:
-      return false;
-  }
-}
-
-export function shouldFallback(code: ErrorCode): boolean {
-  switch (code) {
-    case ErrorCode.QuotaExhausted:
-    case ErrorCode.NotFound:
-    case ErrorCode.ServiceUnavailable:
-    case ErrorCode.Timeout:
-      return true;
-    case ErrorCode.Auth:
-    case ErrorCode.Forbidden:
-    case ErrorCode.BadRequest:
-    case ErrorCode.RateLimited:
-    case ErrorCode.Network:
-    case ErrorCode.NoResponse:
-    case ErrorCode.LeakedPrompt:
-    case ErrorCode.Internal:
-      return false;
-  }
-}
-
 // ── Friendly user-facing messages ──
 
 export function friendlyErrorMessage(err: unknown): string {

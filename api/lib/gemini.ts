@@ -1,4 +1,4 @@
-import { ErrorCode, GeminiApiError, shouldFallback } from './errors';
+import { ErrorCode, GeminiApiError } from './errors';
 import { withRetry } from './retry';
 import { logReq, logOk, logWarn } from './logger';
 
@@ -176,10 +176,10 @@ function classifyError(
   return new GeminiApiError(message, ErrorCode.Internal, httpStatus, undefined, modelId);
 }
 
-// ── Fallback chain ──
+// ── Key rotation with fallback chain ──
 
 export async function callGeminiWithFallback(
-  apiKey: string,
+  apiKeys: string[],
   systemPrompt: string,
   contents: GeminiContent[],
   config?: GenerationConfig,
@@ -187,39 +187,28 @@ export async function callGeminiWithFallback(
   modelChain?: ModelEntry[],
 ): Promise<string> {
   const models = modelChain || DEFAULT_MODEL_CHAIN;
-  const lastIndex = models.length - 1;
-  let quotaErrors: string[] = [];
+  let lastError: Error | null = null;
 
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
-    try {
-      logReq(`trying model: ${model.id}`);
-      const result = await callSingleModel(apiKey, model.id, systemPrompt, contents, config || {}, signal);
-      logOk(`model ${model.id} succeeded`);
-      return result;
-    } catch (err) {
-      if (err instanceof GeminiApiError) {
-        if (!shouldFallback(err.code) || i === lastIndex) {
-          if (err.code === ErrorCode.QuotaExhausted) {
-            quotaErrors.push(`${model.id}: quota exhausted`);
-            logWarn(`model ${model.id} quota exhausted, trying next`);
-            continue;
-          }
-          throw err;
+  for (let ki = 0; ki < apiKeys.length; ki++) {
+    const key = apiKeys[ki];
+    for (const model of models) {
+      try {
+        logReq(`trying key ${ki + 1}/${apiKeys.length}, model: ${model.id}`);
+        const result = await callSingleModel(key, model.id, systemPrompt, contents, config || {}, signal);
+        logOk(`key ${ki + 1} succeeded on ${model.id}`);
+        return result;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (err instanceof GeminiApiError && err.code === ErrorCode.QuotaExhausted) {
+          logWarn(`key ${ki + 1} quota exhausted on ${model.id}, trying next key`);
+          break;
         }
-        logWarn(`model ${model.id} failed (${err.code}), trying next`);
-      } else {
-        if (i === lastIndex) throw err;
-        logWarn(`model ${model.id} failed unexpectedly, trying next`);
+        throw err;
       }
     }
   }
 
-  const detail = quotaErrors.length > 0
-    ? `All models exhausted: ${quotaErrors.join('; ')}`
-    : 'All models failed';
-
-  throw new GeminiApiError(detail, ErrorCode.QuotaExhausted);
+  throw lastError || new GeminiApiError('All API keys exhausted', ErrorCode.QuotaExhausted);
 }
 
 export function buildGeminiContents(
