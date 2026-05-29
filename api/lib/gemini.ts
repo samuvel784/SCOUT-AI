@@ -37,7 +37,7 @@ interface ModelEntry {
 
 const DEFAULT_MODEL_CHAIN: ModelEntry[] = [
   { id: 'gemini-2.0-flash', tier: 'free' },
-  { id: 'gemini-1.5-flash', tier: 'free' },
+  { id: 'gemini-1.5-flash-8b', tier: 'free' },
 ];
 
 // ── Core Gemini API call (single model, with retry) ──
