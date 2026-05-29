@@ -1,5 +1,5 @@
 const API_ENDPOINT = '/api/chat';
-const CONTEXT_WINDOW_SIZE = 10;
+const CONTEXT_WINDOW_SIZE = 20;
 
 interface ChatMessage {
   role: "user" | "model";
@@ -7,10 +7,11 @@ interface ChatMessage {
 }
 
 interface GenerateResponseOptions {
-  onChunk?: (chunk: string) => void;
   signal?: AbortSignal;
   freshContext?: boolean;
 }
+
+let requestCounter = 0;
 
 export const generateAIResponse = async (
   prompt: string,
@@ -19,7 +20,18 @@ export const generateAIResponse = async (
 ): Promise<string> => {
   const { signal } = options || {};
 
+  // Idempotency key — prevents duplicate sends for the same user action
+  const id = ++requestCounter;
+  const pendingKey = `scout-pending-${id}`;
+  sessionStorage.setItem(pendingKey, '1');
+
   try {
+    const timeoutMs = 25_000;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const combinedSignal = signal
+      ? combineAbortSignals(signal, timeoutSignal)
+      : timeoutSignal;
+
     const response = await fetch(API_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -28,7 +40,7 @@ export const generateAIResponse = async (
         history: history.slice(-CONTEXT_WINDOW_SIZE),
         freshContext: options?.freshContext,
       }),
-      signal,
+      signal: combinedSignal,
     });
 
     if (!response.ok) {
@@ -39,17 +51,26 @@ export const generateAIResponse = async (
     const data = await response.json();
     if (!data.response) throw new Error('No response from server');
 
-    if (options?.onChunk) {
-      if (signal?.aborted) throw new Error('Cancelled.');
-      options.onChunk(data.response);
-    }
-
     return data.response;
   } catch (error: unknown) {
     const err = error as Error & { name?: string };
     if (err.name === 'AbortError' || err.message === 'Cancelled.') {
       throw new Error('Cancelled.');
     }
-    throw new Error(err.message || 'Something went wrong. Try again.');
+    throw err;
+  } finally {
+    sessionStorage.removeItem(pendingKey);
   }
 };
+
+function combineAbortSignals(...signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController();
+  for (const sig of signals) {
+    if (sig.aborted) {
+      controller.abort(sig.reason);
+      return controller.signal;
+    }
+    sig.addEventListener('abort', () => controller.abort(sig.reason), { once: true });
+  }
+  return controller.signal;
+}

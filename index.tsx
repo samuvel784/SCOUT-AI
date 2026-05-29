@@ -12,36 +12,7 @@ import { generateAIResponse } from './src/services/geminiService';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { TypingIndicator } from './src/components/TypingIndicator';
 import { WELCOME_MESSAGE } from './src/config/prompts';
-// ─────────────────────────────────────────────────────────────────────────────
-// Error sanitizer — natural language, not bot-speak
-// ─────────────────────────────────────────────────────────────────────────────
-const sanitizeError = (message: string): string => {
-  if (!message) return "Something went wrong. Try again.";
-
-  const map: Record<string, string> = {
-    'GEMINI_API_KEY is missing': "API key isn't configured. Check the .env file.",
-    '401': "Authentication failed. Check the API key.",
-    '403': "Access denied. Check permissions.",
-    'quota': "Rate limited by API. The AI is retrying automatically — please wait.",
-    'rate_limit': "Rate limited by API. The AI is retrying automatically — please wait.",
-    'RESOURCE_EXHAUSTED': "Rate limited by API. The AI is retrying automatically — please wait.",
-    '429': "Too many requests right now — wait a moment and try again.",
-    '503': "Service is temporarily down. Try again in a few seconds.",
-    '502': "Service is having trouble. Try again.",
-    '400': "Couldn't process that. Try rephrasing.",
-    '404': "Model not found. Check configuration.",
-    'Cancelled': "Response stopped.",
-  };
-
-  for (const [key, value] of Object.entries(map)) {
-    if (message.includes(key)) return value;
-  }
-
-  if (message.includes('API key') || message.includes('auth')) return "API key issue. Check configuration.";
-  if (message.includes('network') || message.includes('fetch') || message.includes('connection')) return "Connection error. Check your internet.";
-
-  return message || "Something went wrong. Try again.";
-};
+// Error messages come pre-formatted from the server — no client-side mapping needed.
 
 const CONTEXT_WINDOW_SIZE = 20;
 const isUserMessage = (msg: Message): boolean => msg.role === 'user';
@@ -154,6 +125,8 @@ const App = () => {
   const knowledgeDeletedRef = useRef(knowledgeDeleted);
   knowledgeDeletedRef.current = knowledgeDeleted;
 
+  const isSendingRef = useRef(false);
+
   const handleStop = () => {
     if (abortController) {
       abortController.abort();
@@ -198,6 +171,9 @@ const App = () => {
   };
 
   const handleSendMessage = useCallback(async (content: string, isRetry = false) => {
+    if (isSendingRef.current) return;
+    isSendingRef.current = true;
+
     setError(null);
     setIsLoading(true);
     const startTime = Date.now();
@@ -208,7 +184,6 @@ const App = () => {
 
     const botMsgId = addMessage({ role: 'model', content: '' });
 
-    let fullResponse = "";
     const controller = new AbortController();
     setAbortController(controller);
 
@@ -219,34 +194,27 @@ const App = () => {
         content: m.content,
       }));
 
-      await generateAIResponse(content, history, {
-        onChunk: (chunk: string) => {
-          fullResponse += chunk;
-          updateMessage(botMsgId, fullResponse);
-        },
+      const response = await generateAIResponse(content, history, {
         signal: controller.signal,
         freshContext: knowledgeDeletedRef.current,
       });
 
-      updateMessage(botMsgId, fullResponse, { responseTime: Date.now() - startTime });
+      updateMessage(botMsgId, response, { responseTime: Date.now() - startTime });
 
     } catch (err: unknown) {
       const error = err as Error;
       if (error.message === 'Cancelled.' || error.name === 'AbortError') {
-        // User stopped — keep whatever was streamed, append a note
-        updateMessage(botMsgId, fullResponse
-          ? fullResponse + "\n\n*Stopped.*"
-          : "*Response stopped.*"
-        );
+        updateMessage(botMsgId, '*Response stopped.*');
       } else {
-        console.error('[chat] Client error:', error.message, error.stack);
-        const msg = sanitizeError(error.message);
+        console.error('[chat] Client error:', error.message);
+        const msg = error.message || 'Something went wrong. Please try again.';
         setError(msg);
         updateMessage(botMsgId, msg, { isError: true });
       }
     } finally {
       setIsLoading(false);
       setAbortController(null);
+      isSendingRef.current = false;
     }
   }, [addMessage, deleteMessage, updateMessage, setError, setIsLoading, setAbortController]);
 
