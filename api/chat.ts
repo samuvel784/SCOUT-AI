@@ -137,11 +137,22 @@ async function callGeminiAPI(
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         const errorMessage = errorData?.error?.message || `HTTP ${response.status}`;
+        const errorStatus = errorData?.error?.status || '';
+
+        if (response.status === 429) {
+          console.log('[chat] Gemini 429 — status:', errorStatus, 'message:', errorMessage);
+        }
+
+        if (response.status === 429 && errorStatus === 'RESOURCE_EXHAUSTED') {
+          console.log('[chat] Daily quota exhausted — not retrying');
+          throw new Error('Resource has been exhausted. Daily quota may be depleted.');
+        }
 
         if (response.status === 429 || response.status === 503 || response.status === 502) {
           attempt++;
           if (attempt < MAX_RETRIES) {
-            const delay = extractRetryDelay(errorMessage, attempt);
+            const delay = extractRetryDelay(errorMessage, attempt, response.status);
+            console.log(`[chat] Retry ${attempt}/${MAX_RETRIES} after ${delay}ms`);
             await new Promise((r) => setTimeout(r, delay));
             continue;
           }
@@ -167,6 +178,7 @@ async function callGeminiAPI(
       attempt++;
       if (attempt >= MAX_RETRIES) break;
       const delay = extractRetryDelay(err.message || '', attempt);
+      console.log(`[chat] Catch retry ${attempt}/${MAX_RETRIES} after ${delay}ms — ${err.message}`);
       await new Promise((r) => setTimeout(r, delay));
     }
   }
@@ -174,13 +186,16 @@ async function callGeminiAPI(
   throw lastError || new Error('Service busy. Try again.');
 }
 
-function extractRetryDelay(message: string, attempt: number): number {
+function extractRetryDelay(message: string, attempt: number, statusCode?: number): number {
   const match = RETRY_DELAY_RE.exec(message);
   if (match) {
     const seconds = parseFloat(match[1]);
-    if (seconds > 0 && seconds < 120) return Math.ceil(seconds * 1000);
+    if (seconds > 0 && seconds < 300) return Math.ceil(seconds * 1000);
   }
-  return Math.min(Math.pow(2, attempt) * 1000, 16_000);
+  if (statusCode === 429) {
+    return Math.min(Math.pow(4, attempt) * 1000, 60_000);
+  }
+  return Math.min(Math.pow(2, attempt) * 1000, 30_000);
 }
 
 function friendlyError(message: string): string {

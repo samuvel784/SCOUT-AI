@@ -242,7 +242,7 @@ const App = () => {
         console.error('[chat] Client error:', error.message, error.stack);
         const msg = sanitizeError(error.message);
         setError(msg);
-        updateMessage(botMsgId, "Ran into an issue — try again.", { isError: true });
+        updateMessage(botMsgId, msg, { isError: true });
       }
     } finally {
       setIsLoading(false);
