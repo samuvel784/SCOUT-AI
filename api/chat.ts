@@ -91,7 +91,7 @@ interface GeminiResponse {
   }[];
 }
 
-const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent';
+const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
 const MAX_RETRIES = 2;
 
 const RETRY_DELAY_RE = /[Rr]etry\s+in\s+([\d.]+)\s*s(?:ec(?:ond)?s?)?/;
@@ -172,7 +172,7 @@ async function callGeminiAPI(
     } catch (error: unknown) {
       const err = error as Error & { name?: string };
       if (err.name === 'AbortError') throw new Error('Request timed out. Try again.');
-      const isNonRetryable = err.message?.includes('400') || err.message?.includes('401') || err.message?.includes('403') || err.message?.includes('404');
+      const isNonRetryable = err.message?.includes('400') || err.message?.includes('401') || err.message?.includes('403') || err.message?.includes('404') || err.message?.includes('RESOURCE_EXHAUSTED');
       if (isNonRetryable) throw err;
       lastError = err;
       attempt++;
