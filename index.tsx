@@ -239,6 +239,7 @@ const App = () => {
           : "*Response stopped.*"
         );
       } else {
+        console.error('[chat] Client error:', error.message, error.stack);
         const msg = sanitizeError(error.message);
         setError(msg);
         updateMessage(botMsgId, "Ran into an issue — try again.", { isError: true });

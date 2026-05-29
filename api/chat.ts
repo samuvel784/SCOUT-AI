@@ -454,14 +454,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(500).json({ error: 'Server configuration error.' });
     }
 
-    // Fetch latest context from GitHub repo — always fresh, never cached on server
+    // Fetch latest context from GitHub repo
     const context = await fetchGitHubContext({
       username: process.env.GITHUB_USERNAME,
       repo: process.env.GITHUB_REPO,
       folder: process.env.CONTEXT_FOLDER,
     });
+    console.log('[chat] Context length:', context.length, 'chars');
 
     const systemPrompt = buildSystemPrompt(context);
+    console.log('[chat] System prompt length:', systemPrompt.length, 'chars');
 
     const contents = history.slice(-20).map((h) => ({
       role: h.role,
@@ -474,10 +476,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
 
     const responseText = await callGeminiAPI(apiKey, systemPrompt, contents);
+    console.log('[chat] Raw Gemini response length:', responseText.length, 'chars');
 
-    // ── Output sanitization: strip any system prompt leakage ──
+    // ── Output sanitization: strip control chars + check for system prompt leakage ──
     const sanitized = sanitizeOutput(responseText);
-    if (containsSystemPrompt(sanitized)) {
+    console.log('[chat] Sanitized response length:', sanitized.length, 'chars');
+
+    if (!sanitized || containsSystemPrompt(sanitized)) {
+      console.log('[chat] Empty or leaked response — returning fallback');
       return res.status(200).json({ response: "I'm here to help with Sam's projects. Let me know what you'd like to know about them." });
     }
 
