@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { fetchContextFileNames } from '../../lib/fetchContext';
+import { fetchContextFileNames } from '../../api/lib/fetchContext';
 
 interface ContextState {
   fileNames: string[];

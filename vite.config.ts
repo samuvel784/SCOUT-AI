@@ -2,9 +2,9 @@ import { defineConfig, loadEnv, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import type { Connect, Plugin } from 'vite'
-import { fetchGitHubContext, clearContextCache } from './lib/fetchContext'
-import { callGeminiAPI, sanitizeOutput } from './lib/secure-api'
-import { buildSystemPrompt } from './lib/persona'
+import { fetchGitHubContext, clearContextCache } from './api/lib/fetchContext'
+import { callGeminiAPI, sanitizeOutput } from './api/lib/secure-api'
+import { buildSystemPrompt } from './api/lib/persona'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Dev API Proxy — handles /api/chat during development so the Gemini API key

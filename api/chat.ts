@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { fetchGitHubContext, clearContextCache } from '../lib/fetchContext';
-import { callGeminiAPI, friendlyError, sanitizeOutput } from '../lib/secure-api';
-import { buildSystemPrompt, PERSONA_FINGERPRINTS } from '../lib/persona';
+import { fetchGitHubContext, clearContextCache } from './lib/fetchContext';
+import { callGeminiAPI, friendlyError, sanitizeOutput } from './lib/secure-api';
+import { buildSystemPrompt, PERSONA_FINGERPRINTS } from './lib/persona';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Rate Limiter — simple in-memory token bucket per IP
