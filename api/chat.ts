@@ -626,14 +626,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (freshContext) clearContextCache();
 
     // ── Fetch context from GitHub ──
-    const MAX_CONTEXT_CHARS = 1_500;
     const t0 = Date.now();
-    let context = await fetchGitHubContext({
+    const context = await fetchGitHubContext({
       username: process.env.GITHUB_USERNAME, repo: process.env.GITHUB_REPO, folder: process.env.CONTEXT_FOLDER,
     });
-    if (context.length > MAX_CONTEXT_CHARS) {
-      context = context.slice(0, MAX_CONTEXT_CHARS) + '\n\n...(truncated)';
-    }
     logOk('context', { chars: context.length });
 
     // ── Build system prompt ──
