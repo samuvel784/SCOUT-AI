@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HashRouter, Routes, Route } from 'react-router-dom';
+
 import { Moon, Sun, AlertCircle, Trash2, Download, RefreshCw, FileText, X } from 'lucide-react';
 import { useChatStore, Message } from './src/store/useChatStore';
 import { useContextStore } from './src/store/useContextStore';
@@ -14,7 +14,7 @@ import { TypingIndicator } from './src/components/TypingIndicator';
 import { WELCOME_MESSAGE } from './src/config/prompts';
 // Error messages come pre-formatted from the server — no client-side mapping needed.
 
-const CONTEXT_WINDOW_SIZE = 20;
+const CONTEXT_WINDOW_SIZE = 5;
 const isUserMessage = (msg: Message): boolean => msg.role === 'user';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -217,7 +217,7 @@ const App = () => {
       } else if (error.status === 429) {
         const retryAfter = error.retryAfter || 60;
         setQuotaCooldown(retryAfter);
-        const msg = `Rate limit reached. Please try again in ${retryAfter} seconds.`;
+        const msg = `AI is temporarily rate limited. Try again in ${retryAfter} seconds.`;
         console.error('[chat] Rate limit:', msg);
         setError(msg);
         updateMessage(botMsgId, msg, { isError: true });
@@ -315,20 +315,16 @@ const App = () => {
 
         {/* ── Main Content ── */}
         <div className="flex-1 flex flex-col relative min-w-0 overflow-hidden">
-          <Routes>
-            <Route path="/" element={
-              <ChatView
-                messages={messages}
-                messagesEndRef={messagesEndRef}
-                isLoading={isLoading}
-                onStartChat={handleStartChat}
-                onDeleteMessage={deleteMessage}
-                onRetryMessage={handleRetry}
-                onQuickReply={handleSendMessage}
-                quickReplies={fileNames.length > 0 ? ["Tell me more", "Show all projects", "What can you help with?", "Visit Portfolio"] : undefined}
-              />
-            } />
-          </Routes>
+          <ChatView
+            messages={messages}
+            messagesEndRef={messagesEndRef}
+            isLoading={isLoading}
+            onStartChat={handleStartChat}
+            onDeleteMessage={deleteMessage}
+            onRetryMessage={handleRetry}
+            onQuickReply={handleSendMessage}
+            quickReplies={fileNames.length > 0 ? ["Tell me more", "Show all projects", "What can you help with?", "Visit Portfolio"] : undefined}
+          />
 
           {/* ── Input Bar ── */}
           <div className="w-full border-t border-black/5 dark:border-white/5 bg-white dark:bg-black z-30">
@@ -385,9 +381,7 @@ if (container) {
   root.render(
     <React.StrictMode>
       <ErrorBoundary>
-        <HashRouter>
-          <App />
-        </HashRouter>
+        <App />
       </ErrorBoundary>
     </React.StrictMode>
   );

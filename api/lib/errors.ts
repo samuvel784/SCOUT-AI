@@ -28,6 +28,21 @@ export class GeminiApiError extends Error {
   }
 }
 
+// ── Error type for structured responses ──
+
+export function errorType(err: unknown): string {
+  if (err instanceof GeminiApiError) {
+    switch (err.code) {
+      case ErrorCode.Auth: case ErrorCode.Forbidden: return 'INVALID_API_KEY';
+      case ErrorCode.RateLimited: case ErrorCode.QuotaExhausted: return 'RATE_LIMIT';
+      case ErrorCode.NotFound: return 'MODEL_NOT_FOUND';
+      case ErrorCode.Timeout: return 'TIMEOUT';
+      default: return 'UNKNOWN_ERROR';
+    }
+  }
+  return 'UNKNOWN_ERROR';
+}
+
 // ── Friendly user-facing messages ──
 
 export function friendlyErrorMessage(err: unknown): string {
@@ -36,6 +51,7 @@ export function friendlyErrorMessage(err: unknown): string {
       case ErrorCode.QuotaExhausted:
         return 'Daily AI quota exceeded. Please try again later or switch to a different API key.';
       case ErrorCode.RateLimited:
+        if (err.retryAfterMs) return `Rate limit reached. Please try again in ${Math.ceil(err.retryAfterMs / 1000)} seconds.`;
         return 'Too many requests. Please wait a moment and try again.';
       case ErrorCode.Auth:
         return 'The AI service could not be authenticated. Please check the API key configuration.';

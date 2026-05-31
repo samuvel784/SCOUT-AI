@@ -36,6 +36,7 @@ interface ModelEntry {
 }
 
 const DEFAULT_MODEL_CHAIN: ModelEntry[] = [
+  { id: 'gemini-2.5-flash', tier: 'free' },
   { id: 'gemini-2.0-flash', tier: 'free' },
 ];
 
@@ -128,9 +129,9 @@ async function callSingleModel(
     {
       maxAttempts: 3,
       baseDelayMs: 1000,
-      maxDelayMs: 8_000,
+      maxDelayMs: 2_000,
       signal,
-      isRetryable: (err) => !(err instanceof GeminiApiError && err.retryAfterMs && err.retryAfterMs > 5000),
+      isRetryable: (err) => !(err instanceof GeminiApiError && err.retryAfterMs && err.retryAfterMs > 2000),
       onRetry: (attempt, delay, err) => {
         logWarn(`retry ${modelId} attempt ${attempt} after ${delay}ms`, { error: err.message });
       },
@@ -215,7 +216,7 @@ export async function callGeminiWithFallback(
 export function buildGeminiContents(
   history: Array<{ role: string; content: string }>,
   message: string,
-  windowSize = 20,
+  windowSize = 5,
 ): GeminiContent[] {
   const contents = history.slice(-windowSize).map(h => ({
     role: h.role,

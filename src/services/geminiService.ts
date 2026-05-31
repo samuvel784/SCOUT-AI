@@ -1,5 +1,5 @@
 const API_ENDPOINT = '/api/chat';
-const CONTEXT_WINDOW_SIZE = 20;
+const CONTEXT_WINDOW_SIZE = 5;
 
 interface ChatMessage {
   role: "user" | "model";
