@@ -211,13 +211,14 @@ const App = () => {
       updateMessage(botMsgId, response, { responseTime: Date.now() - startTime });
 
     } catch (err: unknown) {
-      const error = err as Error & { status?: number };
+      const error = err as Error & { status?: number; retryAfter?: number };
       if (error.message === 'Cancelled.' || error.name === 'AbortError') {
         updateMessage(botMsgId, '*Response stopped.*');
       } else if (error.status === 429) {
-        setQuotaCooldown(60);
-        const msg = 'Daily AI usage limit reached. Please try again later.';
-        console.error('[chat] Quota exhausted:', msg);
+        const retryAfter = error.retryAfter || 60;
+        setQuotaCooldown(retryAfter);
+        const msg = `Rate limit reached. Please try again in ${retryAfter} seconds.`;
+        console.error('[chat] Rate limit:', msg);
         setError(msg);
         updateMessage(botMsgId, msg, { isError: true });
       } else {

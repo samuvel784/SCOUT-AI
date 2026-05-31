@@ -4,6 +4,7 @@ export interface RetryOptions {
   maxDelayMs: number;
   signal?: AbortSignal;
   onRetry?: (attempt: number, delayMs: number, error: Error) => void;
+  isRetryable?: (error: Error) => boolean;
 }
 
 const RETRY_DELAY_RE = /[Rr]etry\s+in\s+([\d.]+)\s*s(?:ec(?:ond)?s?)?/;
@@ -25,7 +26,7 @@ export async function withRetry<T>(
   fn: (attempt: number) => Promise<T>,
   options: RetryOptions,
 ): Promise<T> {
-  const { maxAttempts, baseDelayMs, maxDelayMs, signal, onRetry } = options;
+  const { maxAttempts, baseDelayMs, maxDelayMs, signal, onRetry, isRetryable } = options;
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -37,10 +38,11 @@ export async function withRetry<T>(
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
       if (attempt >= maxAttempts - 1) break;
+      if (isRetryable && !isRetryable(lastError)) break;
 
-      const delay = extractRetryDelay(
-        lastError.message,
-        jitter(Math.min(baseDelayMs * Math.pow(2, attempt), maxDelayMs)),
+      const delay = Math.min(
+        extractRetryDelay(lastError.message, jitter(Math.min(baseDelayMs * Math.pow(2, attempt), maxDelayMs))),
+        maxDelayMs,
       );
       onRetry?.(attempt + 1, delay, lastError);
       await new Promise<void>((resolve) => {

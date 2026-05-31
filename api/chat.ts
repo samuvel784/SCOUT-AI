@@ -52,6 +52,9 @@ class GeminiApiError extends Error {
 
 function isRetryableError(err: unknown): boolean {
   if (err instanceof GeminiApiError) {
+    if (err.code === ErrorCode.RateLimited && err.retryAfterMs && err.retryAfterMs > 5000) {
+      return false;
+    }
     return err.code === ErrorCode.RateLimited
         || err.code === ErrorCode.ServiceUnavailable
         || err.code === ErrorCode.Timeout
@@ -66,6 +69,7 @@ function friendlyErrorMessage(err: unknown): string {
       case ErrorCode.QuotaExhausted:
         return 'Daily AI quota exceeded. Please try again later or switch to a different API key.';
       case ErrorCode.RateLimited:
+        if (err.retryAfterMs) return `Rate limit reached. Please try again in ${Math.ceil(err.retryAfterMs / 1000)} seconds.`;
         return 'Too many requests. Please wait a moment and try again.';
       case ErrorCode.Auth:
         return 'The AI service could not be authenticated. Please check the API key configuration.';
@@ -643,7 +647,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     logErr('handler', err);
     responded = true;
     const status = errorHttpStatus(err);
-    return res.status(status).json({ success: false, error: friendlyErrorMessage(err) });
+    const retryAfter = err instanceof GeminiApiError && err.retryAfterMs ? Math.ceil(err.retryAfterMs / 1000) : undefined;
+    return res.status(status).json({
+      success: false,
+      error: friendlyErrorMessage(err),
+      ...(retryAfter ? { retryAfter } : {}),
+    });
   } finally {
     clearTimeout(safetyTimer);
   }

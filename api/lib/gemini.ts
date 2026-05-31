@@ -130,6 +130,7 @@ async function callSingleModel(
       baseDelayMs: 1000,
       maxDelayMs: 8_000,
       signal,
+      isRetryable: (err) => !(err instanceof GeminiApiError && err.retryAfterMs && err.retryAfterMs > 5000),
       onRetry: (attempt, delay, err) => {
         logWarn(`retry ${modelId} attempt ${attempt} after ${delay}ms`, { error: err.message });
       },
