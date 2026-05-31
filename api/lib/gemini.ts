@@ -84,9 +84,9 @@ async function callSingleModel(
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           const errorMessage = errorData?.error?.message || `HTTP ${response.status}`;
-          const errorStatus = errorData?.error?.status || '';
 
-          throw classifyError(response.status, errorStatus, errorMessage, modelId);
+          logWarn(`gemini error ${modelId}`, { status: response.status, errorBody: errorData });
+          throw classifyError(response.status, errorMessage, modelId);
         }
 
         const data: GeminiResponse = await response.json();
@@ -141,12 +141,12 @@ async function callSingleModel(
 
 function classifyError(
   httpStatus: number,
-  errorStatus: string,
   message: string,
   modelId: string,
 ): GeminiApiError {
   if (httpStatus === 429) {
-    if (errorStatus === 'RESOURCE_EXHAUSTED') {
+    const isDailyQuota = /daily|per day/i.test(message);
+    if (isDailyQuota) {
       const retryMs = extractRetrySeconds(message);
       return new GeminiApiError('Daily quota exhausted', ErrorCode.QuotaExhausted, 429, retryMs, modelId);
     }

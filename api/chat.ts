@@ -404,12 +404,17 @@ function extractRetrySeconds(message: string): number | undefined {
   return (match && parseFloat(match[1]) > 0 && parseFloat(match[1]) < 300) ? Math.ceil(parseFloat(match[1]) * 1000) : undefined;
 }
 
-function classifyGeminiError(httpStatus: number, errorStatus: string, message: string, modelId: string): GeminiApiError {
-  if (httpStatus === 429 && errorStatus === 'RESOURCE_EXHAUSTED') {
-    return new GeminiApiError('Daily quota exhausted', ErrorCode.QuotaExhausted, 429, extractRetrySeconds(message), modelId);
-  }
+function classifyGeminiError(httpStatus: number, message: string, modelId: string): GeminiApiError {
   if (httpStatus === 429) {
-    return new GeminiApiError(`Rate limited: ${message}`, ErrorCode.RateLimited, 429, extractRetrySeconds(message) || undefined, modelId);
+    const isDailyQuota = /daily|per day/i.test(message);
+    if (isDailyQuota) {
+      return new GeminiApiError('Daily quota exhausted', ErrorCode.QuotaExhausted, 429, extractRetrySeconds(message), modelId);
+    }
+    const retryMs = extractRetrySeconds(message);
+    if (retryMs) {
+      return new GeminiApiError(`Rate limited: ${message}`, ErrorCode.RateLimited, 429, retryMs, modelId);
+    }
+    return new GeminiApiError(`Rate limited: ${message}`, ErrorCode.RateLimited, 429, undefined, modelId);
   }
   if (httpStatus === 401) return new GeminiApiError(message, ErrorCode.Auth, httpStatus, undefined, modelId);
   if (httpStatus === 403) return new GeminiApiError(message, ErrorCode.Forbidden, httpStatus, undefined, modelId);
@@ -452,7 +457,8 @@ async function callSingleModel(
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw classifyGeminiError(response.status, errorData?.error?.status || '', errorData?.error?.message || `HTTP ${response.status}`, modelId);
+        logWarn(`gemini error ${modelId}`, { status: response.status, errorBody: errorData });
+        throw classifyGeminiError(response.status, errorData?.error?.message || `HTTP ${response.status}`, modelId);
       }
 
       const data: GeminiApiResponse = await response.json();
