@@ -8,7 +8,7 @@ import { handleKnowledge } from './api/lib/knowledge-core'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '')
 
   const apiKeys = [
@@ -19,10 +19,13 @@ export default defineConfig(({ mode }) => {
     env.GEMINI_API_KEY_4,
   ].filter(Boolean)
 
-  if (apiKeys.length > 0) {
-    console.log(`[dev-api] ${apiKeys.length} API key(s) loaded`)
-  } else {
-    console.warn('[dev-api] WARNING: No GEMINI_API_KEY found. Add it to your .env file.')
+  // Only the dev server uses these keys; stay quiet during `vite build`.
+  if (command === 'serve') {
+    if (apiKeys.length > 0) {
+      console.log(`[dev-api] ${apiKeys.length} API key(s) loaded`)
+    } else {
+      console.warn('[dev-api] WARNING: No GEMINI_API_KEY found. Add it to your .env file.')
+    }
   }
 
   return {
