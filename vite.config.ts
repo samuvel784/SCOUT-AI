@@ -3,8 +3,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { handleChat, type ChatResponseLike } from './api/lib/chat-core'
-import { handleKnowledge } from './api/lib/knowledge-core'
+import { handleChat, type ChatResponseLike } from './lib/chat-core'
+import { handleKnowledge } from './lib/knowledge-core'
+import healthHandler from './api/health'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 
@@ -20,7 +21,11 @@ export default defineConfig(({ mode, command }) => {
   ].filter(Boolean)
 
   // Only the dev server uses these keys; stay quiet during `vite build`.
+  // Mirror .env into process.env so `/api/health` reports key presence.
   if (command === 'serve') {
+    for (const name of ['GEMINI_API_KEY', 'GEMINI_API_KEY_1', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_4']) {
+      if (!process.env[name] && env[name]) process.env[name] = env[name]
+    }
     if (apiKeys.length > 0) {
       console.log(`[dev-api] ${apiKeys.length} API key(s) loaded`)
     } else {
@@ -90,6 +95,28 @@ function createApiProxy(apiKeys: string[]): Plugin {
             }
           }
         })()
+      })
+
+      server.middlewares.use('/api/health', (req: IncomingMessage, res: ServerResponse) => {
+        const response = {
+          statusCode: 200,
+          status(code: number) {
+            res.statusCode = code
+            return response
+          },
+          setHeader(name: string, value: string) {
+            res.setHeader(name, value)
+          },
+          json(payload: unknown) {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(payload))
+            return response
+          },
+        }
+        healthHandler(
+          req as unknown as Parameters<typeof healthHandler>[0],
+          response as unknown as Parameters<typeof healthHandler>[1],
+        )
       })
 
       server.middlewares.use('/api/knowledge', (req: IncomingMessage, res: ServerResponse) => {

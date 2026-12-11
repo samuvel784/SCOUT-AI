@@ -1,4 +1,4 @@
-// Generates api/lib/context.generated.ts from the local `context/` folder.
+// Generates lib/context.generated.ts from the local `context/` folder.
 // Runs automatically before `npm run dev` and `npm run build`.
 import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const contextDir = join(root, 'context');
-const outFile = join(root, 'api', 'lib', 'context.generated.ts');
+const outFile = join(root, 'lib', 'context.generated.ts');
 
 function main() {
   const files = [];

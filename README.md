@@ -75,7 +75,7 @@ POST /api/chat (SSE)
    └─ stream deltas → browser
 ```
 
-- **Dev**: Vite middleware runs the exact same handler (`api/lib/chat-core.ts`).
+- **Dev**: Vite middleware runs the exact same handler (`lib/chat-core.ts`).
 - **Production**: the Vercel function (`api/chat.ts`) wraps the same handler.
 - **Notes**: read from disk in dev; baked into a generated module at build time for Vercel.
 - **Prompt-injection defense**: immutable directives, output sanitization, and system-prompt leak detection.
@@ -107,23 +107,23 @@ SCOUT-AI/
 │   └── _TEMPLATE.md            # copy + rename
 ├── scripts/
 │   └── sync-context.mjs        # bundles context/ for production builds
-├── api/
-│   ├── chat.ts                 # Vercel entry — streaming chat
-│   ├── knowledge.ts            # Vercel entry — knowledge status
-│   ├── health.ts
-│   └── lib/
-│       ├── chat-core.ts        # shared request handler (SSE)
-│       ├── knowledge-core.ts   # shared knowledge endpoint
-│       ├── context.ts          # local loader + retrieval
-│       ├── context.generated.ts# auto-generated (do not edit)
-│       ├── gemini.ts           # Gemini streaming/fallback client
-│       ├── persona.ts          # system prompt
-│       ├── validate.ts
-│       ├── rate-limit.ts
-│       ├── retry.ts
-│       ├── cors.ts
-│       ├── errors.ts
-│       └── logger.ts
+├── api/                        # exactly 3 Vercel serverless functions
+│   ├── chat.ts                 # streaming chat entry
+│   ├── knowledge.ts            # knowledge status entry
+│   └── health.ts               # health/readiness entry
+├── lib/                        # server-side helpers (bundled, not functions)
+│   ├── chat-core.ts            # shared request handler (SSE)
+│   ├── knowledge-core.ts       # shared knowledge endpoint
+│   ├── context.ts              # local loader + retrieval
+│   ├── context.generated.ts    # auto-generated (do not edit)
+│   ├── gemini.ts               # Gemini streaming/fallback client
+│   ├── persona.ts              # system prompt
+│   ├── validate.ts
+│   ├── rate-limit.ts
+│   ├── retry.ts
+│   ├── cors.ts
+│   ├── errors.ts
+│   └── logger.ts
 ├── src/
 │   ├── components/             # UI components
 │   ├── config/                 # app constants

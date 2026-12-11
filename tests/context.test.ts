@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectRelevantContext, type ContextDoc } from '../api/lib/context';
+import { selectRelevantContext, type ContextDoc } from '../lib/context';
 
 const doc = (name: string, content: string): ContextDoc => ({ name, content, size: content.length });
 

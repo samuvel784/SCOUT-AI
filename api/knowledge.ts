@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { handleKnowledge } from './lib/knowledge-core';
+import { handleKnowledge } from '../lib/knowledge-core';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   await handleKnowledge(

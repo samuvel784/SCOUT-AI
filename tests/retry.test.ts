@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractRetryDelay } from '../api/lib/retry';
+import { extractRetryDelay } from '../lib/retry';
 
 describe('extractRetryDelay', () => {
   it('parses "retry in Ns" from an error message', () => {
