@@ -1,36 +1,51 @@
 import { defineConfig, loadEnv, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import type { Connect, Plugin } from 'vite'
-import { fetchGitHubContext, clearContextCache } from './api/lib/fetchContext'
-import { buildSystemPrompt } from './api/lib/persona'
-import { callGeminiWithFallback, buildGeminiContents } from './api/lib/gemini'
-import { sanitizeOutput, friendlyErrorMessage } from './api/lib/errors'
-import { checkRateLimit } from './api/lib/rate-limit'
+import type { Plugin } from 'vite'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { handleChat, type ChatResponseLike } from './api/lib/chat-core'
+import { handleKnowledge } from './api/lib/knowledge-core'
+
+const MAX_BODY_BYTES = 8 * 1024 * 1024
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
 
-  const apiKey = env.GEMINI_API_KEY || ''
-  if (apiKey) {
-    console.log('[dev-proxy] API key loaded (' + apiKey.length + ' chars)')
+  const apiKeys = [
+    env.GEMINI_API_KEY,
+    env.GEMINI_API_KEY_1,
+    env.GEMINI_API_KEY_2,
+    env.GEMINI_API_KEY_3,
+    env.GEMINI_API_KEY_4,
+  ].filter(Boolean)
+
+  if (apiKeys.length > 0) {
+    console.log(`[dev-api] ${apiKeys.length} API key(s) loaded`)
   } else {
-    console.warn('[dev-proxy] WARNING: No API key found in env vars (set GEMINI_API_KEY)')
+    console.warn('[dev-api] WARNING: No GEMINI_API_KEY found. Add it to your .env file.')
   }
 
   return {
     plugins: [
       react(),
       tailwindcss(),
-      createDevApiProxy(apiKey, env),
+      createApiProxy(apiKeys),
     ],
+    server: {
+      // User knowledge files can be locked by sync tools (OneDrive/antivirus).
+      // Watching them crashes Vite with EBUSY, and they aren't part of the
+      // client bundle, so exclude the folder from the dev watcher.
+      watch: {
+        ignored: ['**/context/**'],
+      },
+    },
     build: {
       chunkSizeWarningLimit: 700,
       rollupOptions: {
         output: {
           manualChunks(id: string) {
             if (id.includes('react-syntax-highlighter') || id.includes('refractor') || id.includes('prismjs')) return 'highlighter'
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/react-router')) return 'vendor'
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) return 'vendor'
             if (id.includes('node_modules/framer-motion') || id.includes('node_modules/lucide-react')) return 'ui'
             if (id.includes('node_modules/react-markdown') || id.includes('node_modules/date-fns') || id.includes('node_modules/unified') || id.includes('node_modules/remark-') || id.includes('node_modules/rehype-') || id.includes('node_modules/mdast') || id.includes('node_modules/hast') || id.includes('node_modules/vfile') || id.includes('node_modules/bail') || id.includes('node_modules/trough') || id.includes('node_modules/property-information') || id.includes('node_modules/space-separated-tokens') || id.includes('node_modules/comma-separated-tokens') || id.includes('node_modules/html-void-elements') || id.includes('node_modules/zwitch') || id.includes('node_modules/ccount') || id.includes('node_modules/decode-named-character-reference') || id.includes('node_modules/character-entities')) return 'markdown'
           },
@@ -40,141 +55,92 @@ export default defineConfig(({ mode }) => {
   }
 })
 
-const jsonHeaders = { 'Content-Type': 'application/json' } satisfies Record<string, string>
-
-function createDevApiProxy(apiKey: string, env: Record<string, string>): Plugin {
+function createApiProxy(apiKeys: string[]): Plugin {
   return {
     name: 'dev-api-proxy',
     configureServer(server: ViteDevServer) {
-      server.middlewares.use('/api/chat', (req: Connect.IncomingMessage, res: import('http').ServerResponse, next: Connect.NextFunction) => {
-        handleProxyRequest(req, res, apiKey, env).catch(next)
+      server.middlewares.use('/api/chat', (req: IncomingMessage, res: ServerResponse) => {
+        void (async () => {
+          try {
+            const body = req.method === 'POST' ? await readJsonBody(req) : undefined
+            await handleChat(
+              {
+                method: req.method,
+                url: req.url,
+                headers: req.headers as Record<string, string | string[] | undefined>,
+                body,
+                socket: req.socket,
+              },
+              res as unknown as ChatResponseLike,
+              { apiKeys },
+            )
+          } catch (err) {
+            const message = (err as Error).message || 'Invalid request body.';
+            if (!res.headersSent && !res.writableEnded) {
+              const tooLarge = /too large/i.test(message);
+              res.statusCode = tooLarge ? 413 : 400;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({
+                success: false,
+                error: tooLarge ? 'Request too large.' : 'Invalid request body.',
+              }));
+            }
+          }
+        })()
+      })
+
+      server.middlewares.use('/api/knowledge', (req: IncomingMessage, res: ServerResponse) => {
+        void (async () => {
+          try {
+            await handleKnowledge(
+              {
+                method: req.method,
+                url: req.url,
+                headers: req.headers as Record<string, string | string[] | undefined>,
+                socket: req.socket,
+              },
+              res as unknown as ChatResponseLike,
+              {},
+            )
+          } catch {
+            if (!res.headersSent && !res.writableEnded) {
+              res.statusCode = 500
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify({ ok: false, error: 'Knowledge unavailable.' }))
+            }
+          }
+        })()
       })
     },
   }
 }
 
-async function handleProxyRequest(
-  req: Connect.IncomingMessage,
-  res: import('http').ServerResponse,
-  apiKey: string,
-  env: Record<string, string>,
-): Promise<void> {
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    })
-    res.end()
-    return
-  }
-
-  if (req.method !== 'POST') {
-    res.writeHead(405, jsonHeaders)
-    res.end(JSON.stringify({ error: 'Method not allowed.' }))
-    return
-  }
-
-  // ── Rate limiting ──
-  const ip = (req.headers['x-forwarded-for'] as string || '').split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1'
-  if (!checkRateLimit(ip)) {
-    res.writeHead(429, jsonHeaders)
-    res.end(JSON.stringify({ error: 'Too many requests. Slow down.' }))
-    return
-  }
-
-  let body: any
-  try {
-    body = await parseBody(req)
-  } catch (parseErr: unknown) {
-    const msg = (parseErr as Error).message
-    console.error('[dev-proxy] parseBody failed:', msg)
-    res.writeHead(400, jsonHeaders)
-    res.end(JSON.stringify({ error: 'Invalid request body.' }))
-    return
-  }
-
-  const { message, history = [], freshContext } = body
-
-  if (!message || typeof message !== 'string' || message.trim().length === 0) {
-    res.writeHead(400, jsonHeaders)
-    res.end(JSON.stringify({ error: 'Message is required.' }))
-    return
-  }
-
-  if (message.length > 10000) {
-    res.writeHead(400, jsonHeaders)
-    res.end(JSON.stringify({ error: 'Message is too long. Keep it under 10,000 characters.' }))
-    return
-  }
-
-  if (!Array.isArray(history) || !history.every((h: any) => h.role === 'user' || h.role === 'model')) {
-    res.writeHead(400, jsonHeaders)
-    res.end(JSON.stringify({ error: 'Invalid history format.' }))
-    return
-  }
-
-  if (!apiKey) {
-    console.error('[dev-proxy] GEMINI_API_KEY is not set — check .env file')
-    res.writeHead(500, jsonHeaders)
-    res.end(JSON.stringify({ error: 'Server configuration error.' }))
-    return
-  }
-
-  if (freshContext) clearContextCache()
-
-  let context: string
-  try {
-    context = await fetchGitHubContext({
-      username: env.GITHUB_USERNAME || 'samuvel784',
-      repo: env.GITHUB_REPO || 'AI-Contexts',
-      folder: env.CONTEXT_FOLDER ?? '',
-    })
-    console.log('[dev-proxy] Context fetched (' + context.length + ' chars)')
-  } catch (ctxErr: unknown) {
-    const msg = (ctxErr as Error).message
-    console.error('[dev-proxy] fetchGitHubContext failed:', msg)
-    context = ''
-  }
-
-  const systemPrompt = buildSystemPrompt(context)
-  const contents = buildGeminiContents(history as Array<{ role: string; content: string }>, message, 20)
-
-  let responseText: string
-  try {
-    responseText = await callGeminiWithFallback([apiKey], systemPrompt, contents)
-    console.log('[dev-proxy] Gemini API OK (' + responseText.length + ' chars)')
-  } catch (geminiErr: unknown) {
-    const msg = friendlyErrorMessage(geminiErr)
-    console.error('[dev-proxy] callGeminiWithFallback failed:', msg)
-    res.writeHead(500, jsonHeaders)
-    res.end(JSON.stringify({ error: msg }))
-    return
-  }
-
-  const sanitized = sanitizeOutput(responseText)
-
-  res.writeHead(200, jsonHeaders)
-  res.end(JSON.stringify({ response: sanitized }))
-}
-
-function parseBody(req: Connect.IncomingMessage): Promise<any> {
+function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let raw = ''
+    let settled = false
+
     req.on('data', (chunk: Buffer) => {
       raw += chunk.toString()
-      if (raw.length > 50_000) {
-        reject(new Error('Request too large'))
+      if (raw.length > MAX_BODY_BYTES && !settled) {
+        settled = true
+        reject(new Error('Request too large.'))
         req.destroy()
       }
     })
     req.on('end', () => {
+      if (settled) return
+      settled = true
       try {
         resolve(JSON.parse(raw || '{}'))
       } catch {
-        reject(new Error('Invalid JSON'))
+        reject(new Error('Invalid JSON body.'))
       }
     })
-    req.on('error', reject)
+    req.on('error', (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    })
   })
 }

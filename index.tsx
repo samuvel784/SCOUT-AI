@@ -1,82 +1,104 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Moon, Sun, Monitor, AlertCircle, ArrowDown, X,
+} from 'lucide-react';
 
-import { Moon, Sun, AlertCircle, Trash2, Download, RefreshCw, FileText, X } from 'lucide-react';
-import { useChatStore, Message } from './src/store/useChatStore';
+import { useChatStore, Message, Feedback } from './src/store/useChatStore';
 import { useContextStore } from './src/store/useContextStore';
 import { MessageBubble } from './src/components/MessageBubble';
 import { ChatInput } from './src/components/ChatInput';
 import { LandingPage } from './src/components/LandingPage';
-import { generateAIResponse } from './src/services/geminiService';
+import { Logo } from './src/components/Logo';
+import { streamAIResponse } from './src/services/geminiService';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
-import { TypingIndicator } from './src/components/TypingIndicator';
 import { WELCOME_MESSAGE } from './src/config/prompts';
-// Error messages come pre-formatted from the server — no client-side mapping needed.
-
-const CONTEXT_WINDOW_SIZE = 5;
-const isUserMessage = (msg: Message): boolean => msg.role === 'user';
+import { buildStarterPrompts, CONTEXT_WINDOW_SIZE } from './src/config/app';
+import { normalizeHistory } from './src/lib/history';
+import { useResolvedTheme } from './src/hooks/useResolvedTheme';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Chat View
+// Helpers
 // ─────────────────────────────────────────────────────────────────────────────
-const ChatView = ({
-  messages,
-  messagesEndRef,
-  onStartChat,
-  isLoading,
-  onDeleteMessage,
-  onRetryMessage,
-  onQuickReply,
-  quickReplies
-}: {
+
+function errorMessageFor(err: unknown): string {
+  const error = err as Error & { status?: number; retryAfter?: number };
+  return error.message || 'Something went wrong. Please try again.';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Chat view
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface ChatViewProps {
   messages: Message[];
-  messagesEndRef: React.RefObject<HTMLDivElement | null>;
-  onStartChat: () => void;
   isLoading: boolean;
-  onDeleteMessage: (id: string) => void;
-  onRetryMessage: () => void;
+  showScroll: boolean;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  messagesEndRef: React.RefObject<HTMLDivElement | null>;
+  onScroll: () => void;
+  onScrollToBottom: () => void;
+  onStartChat: (prompt?: string) => void;
+  onDelete: (id: string) => void;
+  onRetry: (id: string) => void;
+  onEdit: (id: string, content: string) => void;
+  onRegenerate: (id: string) => void;
+  onFeedback: (id: string, feedback: Feedback) => void;
   onQuickReply: (text: string) => void;
-  quickReplies?: string[];
-}) => (
-  <div className="flex-1 flex flex-col relative min-w-0 overflow-y-auto scroll-smooth scrollbar-hide">
-    <AnimatePresence mode="wait">
-      {messages.length === 0 ? (
-        <motion.div
-          key="landing"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="h-full scrollbar-hide"
+  starterPrompts: string[];
+}
+
+const ChatView = ({
+  messages, isLoading, showScroll, scrollRef, messagesEndRef, onScroll, onScrollToBottom,
+  onStartChat, onDelete, onRetry, onEdit, onRegenerate, onFeedback, onQuickReply,
+  starterPrompts,
+}: ChatViewProps) => (
+  <div className="flex-1 relative min-h-0">
+    <div
+      ref={scrollRef}
+      onScroll={onScroll}
+      className="absolute inset-0 overflow-y-auto overflow-x-hidden scroll-smooth scrollbar-thin"
+    >
+      <AnimatePresence mode="wait">
+        {messages.length === 0 ? (
+          <motion.div key="landing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="min-h-full flex">
+            <LandingPage onStartChat={onStartChat} starterPrompts={starterPrompts} />
+          </motion.div>
+        ) : (
+          <motion.div key="chat" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="max-w-3xl mx-auto py-6 w-full">
+            {messages.map((msg, idx) => (
+              <MessageBubble
+                key={msg.id}
+                msg={msg}
+                isLast={idx === messages.length - 1}
+                busy={isLoading}
+                onDelete={onDelete}
+                onRetry={idx === messages.length - 1 ? () => onRetry(msg.id) : undefined}
+                onEdit={onEdit}
+                onRegenerate={onRegenerate}
+                onFeedback={onFeedback}
+                onQuickReply={onQuickReply}
+              />
+            ))}
+            <div ref={messagesEndRef} className="h-6" />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+
+    <AnimatePresence>
+      {showScroll && (
+        <motion.button
+          initial={{ opacity: 0, scale: 0.8 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.8 }}
+          onClick={onScrollToBottom}
+          className="absolute bottom-4 right-4 w-10 h-10 rounded-full bg-white dark:bg-neutral-900 border border-black/10 dark:border-white/10 shadow-xl flex items-center justify-center text-black/60 dark:text-white/60 hover:text-black dark:hover:text-white transition-colors z-20"
+          aria-label="Scroll to latest message"
         >
-          <LandingPage onStartChat={onStartChat} />
-        </motion.div>
-      ) : (
-        <motion.div
-          key="chat"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="max-w-4xl mx-auto py-8 lg:py-12 w-full"
-        >
-          {messages.map((msg, idx) => (
-            <MessageBubble
-              key={msg.id}
-              msg={msg}
-              isLast={idx === messages.length - 1}
-              onDelete={() => onDeleteMessage(msg.id)}
-              onRetry={!isUserMessage(msg) && idx === messages.length - 1 ? onRetryMessage : undefined}
-              onQuickReply={onQuickReply}
-              quickReplies={quickReplies}
-            />
-          ))}
-          {isLoading && (
-            <div className="px-4 md:px-8">
-              <TypingIndicator />
-            </div>
-          )}
-          <div ref={messagesEndRef} className="h-4" />
-        </motion.div>
+          <ArrowDown size={18} />
+        </motion.button>
       )}
     </AnimatePresence>
   </div>
@@ -85,252 +107,249 @@ const ChatView = ({
 // ─────────────────────────────────────────────────────────────────────────────
 // App
 // ─────────────────────────────────────────────────────────────────────────────
+
 const App = () => {
-  const { theme, toggleTheme, messages, addMessage, updateMessage, deleteMessage, clearMessages } = useChatStore();
+  const {
+    messages, theme, cycleTheme, addMessage, patchMessage, appendToMessage,
+    deleteMessage, truncateFromIndex, setFeedback, clearMessages,
+  } = useChatStore();
+  const { files, loadKnowledge, consumeFresh } = useContextStore();
+
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hasStartedChat, setHasStartedChat] = useState(false);
-  const [abortController, setAbortController] = useState<AbortController | null>(null);
   const [quotaCooldown, setQuotaCooldown] = useState(0);
+  const [abortController, setAbortController] = useState<AbortController | null>(null);
+  const [showScroll, setShowScroll] = useState(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const { fileNames, isLoading: contextLoading, loadFileNames, clearFileNames, knowledgeDeleted } = useContextStore();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const isSendingRef = useRef(false);
+  // Whether the view should keep following new messages. Set on send, cleared
+  // when the user scrolls up, restored when they return to the bottom.
+  const stickToBottomRef = useRef(true);
 
-  useEffect(() => { if (!knowledgeDeleted) loadFileNames(); }, [loadFileNames, knowledgeDeleted]);
+  const isDark = useResolvedTheme();
+  const starterPrompts = useMemo(() => buildStarterPrompts(files.map((f) => f.name)), [files]);
 
-  const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, []);
-
+  // Apply resolved theme to the document.
   useEffect(() => {
-    if (messages.length > 0) scrollToBottom();
-  }, [messages.length, scrollToBottom]);
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+  }, [isDark]);
 
-  // Auto-dismiss error after 5 seconds
+  // Start every visit with an empty conversation; only the theme persists.
+  useEffect(() => {
+    clearMessages();
+    void loadKnowledge();
+  }, [clearMessages, loadKnowledge]);
+
+  // Auto-dismiss error toasts.
   useEffect(() => {
     if (!error) return;
-    const timer = setTimeout(() => setError(null), 5000);
+    const timer = setTimeout(() => setError(null), 6000);
     return () => clearTimeout(timer);
   }, [error]);
 
-  // Quota cooldown countdown
+  // Quota cooldown countdown.
   useEffect(() => {
     if (quotaCooldown <= 0) return;
-    const timer = setTimeout(() => setQuotaCooldown(quotaCooldown - 1), 1000);
+    const timer = setTimeout(() => setQuotaCooldown((value) => value - 1), 1000);
     return () => clearTimeout(timer);
   }, [quotaCooldown]);
 
-  // Apply theme
+  // Follow new content while the user is anchored to the bottom.
   useEffect(() => {
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-      document.documentElement.style.colorScheme = 'dark';
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.style.colorScheme = 'light';
-    }
-  }, [theme]);
+    if (stickToBottomRef.current) messagesEndRef.current?.scrollIntoView({ block: 'end' });
+  }, [messages]);
 
-  const knowledgeDeletedRef = useRef(knowledgeDeleted);
-  knowledgeDeletedRef.current = knowledgeDeleted;
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distance < 160;
+    setShowScroll(distance > 240);
+  }, []);
 
-  const isSendingRef = useRef(false);
+  const scrollToBottom = useCallback(() => {
+    stickToBottomRef.current = true;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    setShowScroll(false);
+  }, []);
 
-  const handleStop = () => {
-    if (abortController) {
-      abortController.abort();
-      setAbortController(null);
-      setIsLoading(false);
-    }
-  };
+  const handleStop = useCallback(() => {
+    abortController?.abort();
+    setAbortController(null);
+    setIsLoading(false);
+    isSendingRef.current = false;
+  }, [abortController]);
 
-  const handleClearChat = () => {
-    handleStop();
-    clearMessages();
-    setHasStartedChat(false);
-  };
-
-  const handleStartChat = () => {
-    if (!hasStartedChat) {
-      addMessage({ role: 'model', content: WELCOME_MESSAGE });
-      setHasStartedChat(true);
-    }
-  };
-
-  const handleExportChat = () => {
-    const text = messages.map(m =>
-      `### ${m.role === 'user' ? 'You' : 'SCOUT AI'} (${new Date(m.timestamp).toLocaleString()})\n\n${m.content}`
-    ).join('\n\n---\n\n');
-    const blob = new Blob([text], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `scout-chat-${new Date().toISOString().slice(0, 10)}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleRetry = async () => {
-    const lastBotMessage = [...messages].reverse().find(m => m.role === 'model');
-    if (lastBotMessage) {
-      deleteMessage(lastBotMessage.id);
-      const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
-      if (lastUserMessage) await handleSendMessage(lastUserMessage.content, true);
-    }
-  };
-
-  const handleSendMessage = useCallback(async (content: string, isRetry = false) => {
+  const requestReply = useCallback(async (userIndex: number) => {
     if (isSendingRef.current) return;
-    if (quotaCooldown > 0) return;
+    stickToBottomRef.current = true;
+
+    const all = useChatStore.getState().messages;
+    const userMessage = all[userIndex];
+    if (!userMessage) return;
+
+    const history = normalizeHistory(all.slice(0, userIndex), CONTEXT_WINDOW_SIZE);
+    const fresh = consumeFresh();
+    const startedAt = Date.now();
+
     isSendingRef.current = true;
-
-    setError(null);
     setIsLoading(true);
-    const startTime = Date.now();
+    setError(null);
 
-    if (!isRetry) {
-      addMessage({ role: 'user', content });
-    }
-
-    const botMsgId = addMessage({ role: 'model', content: '' });
-
+    const botId = addMessage({ role: 'model', content: '', isStreaming: true });
     const controller = new AbortController();
     setAbortController(controller);
 
     try {
-      const currentMessages = useChatStore.getState().messages;
-      const history = currentMessages.slice(-CONTEXT_WINDOW_SIZE).map(m => ({
-        role: m.role,
-        content: m.content,
-      }));
-
-      const response = await generateAIResponse(content, history, {
+      const result = await streamAIResponse(userMessage.content, history, {
         signal: controller.signal,
-        freshContext: knowledgeDeletedRef.current,
+        freshContext: fresh,
+        image: userMessage.image,
+        onDelta: (text) => appendToMessage(botId, text),
+        onReplace: (text) => patchMessage(botId, { content: text }),
+        onMeta: ({ citations }) => {
+          if (citations.length > 0) patchMessage(botId, { citations });
+        },
       });
 
-      updateMessage(botMsgId, response, { responseTime: Date.now() - startTime });
+      patchMessage(botId, {
+        isStreaming: false,
+        responseTime: Date.now() - startedAt,
+        ...(result.citations.length > 0 ? { citations: result.citations } : {}),
+      });
+    } catch (err) {
+      const failure = err as Error & { status?: number; retryAfter?: number };
+      const cancelled = failure.message === 'Cancelled.' || failure.name === 'AbortError' || controller.signal.aborted;
+      const partial = useChatStore.getState().messages.find((m) => m.id === botId)?.content ?? '';
+      const message = errorMessageFor(err);
 
-    } catch (err: unknown) {
-      const error = err as Error & { status?: number; retryAfter?: number };
-      if (error.message === 'Cancelled.' || error.name === 'AbortError') {
-        updateMessage(botMsgId, '*Response stopped.*');
-      } else if (error.status === 429) {
-        const retryAfter = error.retryAfter || 60;
-        setQuotaCooldown(retryAfter);
-        const msg = `AI is temporarily rate limited. Try again in ${retryAfter} seconds.`;
-        console.error('[chat] Rate limit:', msg);
-        setError(msg);
-        updateMessage(botMsgId, msg, { isError: true });
+      if (cancelled) {
+        patchMessage(botId, partial.trim()
+          ? { isStreaming: false }
+          : { isStreaming: false, content: '*Response stopped.*' });
+      } else if (failure.status === 429) {
+        const wait = failure.retryAfter || 60;
+        setQuotaCooldown(wait);
+        setError(message);
+        patchMessage(botId, {
+          isStreaming: false,
+          isError: true,
+          content: partial.trim() ? `${partial}\n\n> ${message}` : message,
+        });
       } else {
-        console.error('[chat] Client error:', error.message);
-        const msg = error.message || 'Something went wrong. Please try again.';
-        setError(msg);
-        updateMessage(botMsgId, msg, { isError: true });
+        setError(message);
+        patchMessage(botId, {
+          isStreaming: false,
+          isError: true,
+          content: partial.trim() ? `${partial}\n\n> ${message}` : message,
+        });
       }
     } finally {
       setIsLoading(false);
       setAbortController(null);
       isSendingRef.current = false;
     }
-  }, [addMessage, deleteMessage, updateMessage, setError, setIsLoading, setAbortController, quotaCooldown]);
+  }, [addMessage, appendToMessage, patchMessage, consumeFresh]);
+
+  const handleSend = useCallback(async (content: string, image?: string) => {
+    if (isSendingRef.current || quotaCooldown > 0) return;
+    addMessage({ role: 'user', content, ...(image ? { image } : {}) });
+    const index = useChatStore.getState().messages.length - 1;
+    await requestReply(index);
+  }, [addMessage, requestReply, quotaCooldown]);
+
+  const handleStartChat = useCallback((prompt?: string) => {
+    if (useChatStore.getState().messages.length === 0) {
+      addMessage({ role: 'model', content: WELCOME_MESSAGE });
+    }
+    if (prompt) void handleSend(prompt);
+  }, [addMessage, handleSend]);
+
+  const handleEdit = useCallback(async (id: string, content: string) => {
+    if (isSendingRef.current || quotaCooldown > 0) return;
+    const index = useChatStore.getState().messages.findIndex((m) => m.id === id);
+    if (index < 0) return;
+    truncateFromIndex(index);
+    addMessage({ role: 'user', content });
+    await requestReply(useChatStore.getState().messages.length - 1);
+  }, [addMessage, requestReply, truncateFromIndex, quotaCooldown]);
+
+  const handleRegenerate = useCallback(async (id: string) => {
+    if (isSendingRef.current || quotaCooldown > 0) return;
+    const list = useChatStore.getState().messages;
+    let assistantIndex = list.findIndex((m) => m.id === id);
+    if (assistantIndex < 0) assistantIndex = list.length - 1;
+
+    let userIndex = -1;
+    for (let i = assistantIndex; i >= 0; i -= 1) {
+      if (list[i].role === 'user') { userIndex = i; break; }
+    }
+    if (userIndex < 0) return;
+
+    truncateFromIndex(userIndex + 1);
+    await requestReply(userIndex);
+  }, [requestReply, truncateFromIndex, quotaCooldown]);
+
+  const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
 
   return (
-    <div className="flex h-screen bg-white dark:bg-black text-black dark:text-white overflow-hidden font-sans">
-      <main className="flex-1 flex flex-col relative min-w-0">
-
-        {/* ── Header ── */}
-        <header className="h-16 lg:h-20 flex items-center justify-between px-4 lg:px-8 border-b border-black/5 dark:border-white/5 glass sticky top-0 z-20">
-          <div className="flex items-center gap-8">
-            <div className="flex flex-col">
-              <h1 className="text-sm font-black text-black dark:text-white uppercase tracking-tight">SCOUT AI</h1>
-              <div className="flex items-center gap-2">
-                <motion.span
-                  className="w-1.5 h-1.5 rounded-full bg-gradient-to-br from-green-400 to-emerald-500"
-                  animate={{ scale: [1, 1.2, 1], opacity: [0.8, 1, 0.8] }}
-                  transition={{ duration: 2, repeat: Infinity }}
-                />
-                <span className="text-[10px] font-bold text-black/40 dark:text-white/40 uppercase tracking-widest">
-                  Personal Assistant
-                </span>
-              </div>
+    <div className="flex h-dvh bg-white dark:bg-black text-black dark:text-white overflow-hidden font-sans">
+      <main className="flex-1 flex flex-col min-w-0 relative">
+        {/* Header */}
+        <header className="h-16 lg:h-[72px] flex items-center justify-between px-4 lg:px-8 border-b border-black/5 dark:border-white/5 glass sticky top-0 z-30">
+          <div className="flex items-center gap-3 min-w-0">
+            <Logo className="w-8 h-8" />
+            <div className="flex flex-col min-w-0">
+              <h1 className="text-sm font-black uppercase tracking-tight leading-none">SCOUT AI</h1>
+              <span className="text-[9px] font-bold text-black/40 dark:text-white/40 uppercase tracking-widest mt-1 truncate">
+                Sam&apos;s AI assistant
+              </span>
             </div>
+            <span className="hidden sm:flex items-center gap-1.5 ml-2 px-2 py-1 rounded-full bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/5">
+              <span className="w-1.5 h-1.5 rounded-full bg-gradient-to-br from-green-400 to-emerald-500" />
+              <span className="text-[9px] font-bold uppercase tracking-widest text-black/40 dark:text-white/40">Online</span>
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {fileNames.length > 0 && (
-              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 bg-black/5 dark:bg-white/5 rounded-lg border border-black/10 dark:border-white/10">
-                <FileText size={12} className="text-black/40 dark:text-white/40" />
-                <span className="text-[9px] font-bold text-black/40 dark:text-white/40 tracking-wider">
-                  {fileNames.length} file{fileNames.length > 1 ? 's' : ''}
-                </span>
-                <button
-                  onClick={loadFileNames}
-                  disabled={contextLoading}
-                  className="ml-1 p-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded transition-all disabled:opacity-30"
-                  title="Refresh knowledge"
-                  aria-label="Refresh knowledge files"
-                >
-                  <RefreshCw size={10} className={contextLoading ? 'animate-spin' : ''} />
-                </button>
-                <button
-                  onClick={() => { clearFileNames(); }}
-                  className="p-0.5 hover:text-red-500 hover:bg-red-500/10 rounded transition-all"
-                  title="Clear knowledge"
-                  aria-label="Clear stored knowledge"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            )}
-            {messages.length > 0 && (
-              <>
-                <button
-                  onClick={handleExportChat}
-                  className="p-2.5 hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition-all text-black/40 dark:text-white/40 hover:text-black dark:hover:text-white"
-                  title="Export Chat"
-                  aria-label="Export chat as Markdown"
-                >
-                  <Download size={18} />
-                </button>
-                <button
-                  onClick={handleClearChat}
-                  className="p-2.5 hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition-all text-black/40 dark:text-white/40 hover:text-red-500"
-                  title="Clear Chat"
-                  aria-label="Clear chat"
-                >
-                  <Trash2 size={18} />
-                </button>
-              </>
-            )}
+          <div className="flex items-center gap-1.5">
             <button
-              onClick={toggleTheme}
-              className="p-2.5 hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition-all text-black/40 dark:text-white/40 hover:text-black dark:hover:text-white"
-              title="Toggle Theme"
-              aria-label="Toggle dark mode"
+              onClick={cycleTheme}
+              className="p-2.5 rounded-xl text-black/40 dark:text-white/40 hover:bg-black/5 dark:hover:bg-white/10 hover:text-black dark:hover:text-white transition-all"
+              title={`Theme: ${theme}`}
+              aria-label={`Theme: ${theme}. Click to change.`}
             >
-              {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+              <ThemeIcon size={19} />
             </button>
           </div>
         </header>
 
-        {/* ── Main Content ── */}
-        <div className="flex-1 flex flex-col relative min-w-0 overflow-hidden">
+        {/* Chat + composer */}
+        <div className="flex-1 flex flex-col min-h-0 relative">
           <ChatView
             messages={messages}
-            messagesEndRef={messagesEndRef}
             isLoading={isLoading}
+            showScroll={showScroll}
+            scrollRef={scrollRef}
+            messagesEndRef={messagesEndRef}
+            onScroll={handleScroll}
+            onScrollToBottom={scrollToBottom}
             onStartChat={handleStartChat}
-            onDeleteMessage={deleteMessage}
-            onRetryMessage={handleRetry}
-            onQuickReply={handleSendMessage}
-            quickReplies={fileNames.length > 0 ? ["Tell me more", "Show all projects", "What can you help with?", "Visit Portfolio"] : undefined}
+            onDelete={deleteMessage}
+            onRetry={handleRegenerate}
+            onEdit={handleEdit}
+            onRegenerate={handleRegenerate}
+            onFeedback={setFeedback}
+            onQuickReply={handleSend}
+            starterPrompts={starterPrompts}
           />
 
-          {/* ── Input Bar ── */}
-          <div className="w-full border-t border-black/5 dark:border-white/5 bg-white dark:bg-black z-30">
-            <div className="max-w-4xl mx-auto">
+          <div className="w-full border-t border-black/5 dark:border-white/5 bg-white dark:bg-black z-20">
+            <div className="max-w-3xl mx-auto">
               <ChatInput
-                onSend={handleSendMessage}
+                onSend={handleSend}
                 onStop={handleStop}
                 isLoading={isLoading}
                 quotaCooldown={quotaCooldown}
@@ -339,34 +358,30 @@ const App = () => {
           </div>
         </div>
 
-        {/* ── Error Toast ── */}
+        {/* Error toast */}
         <AnimatePresence>
           {error && (
             <motion.div
-              initial={{ opacity: 0, y: 50, scale: 0.9 }}
+              initial={{ opacity: 0, y: 40, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 50, scale: 0.9 }}
-              transition={{ type: "spring", damping: 20, stiffness: 300 }}
-              className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-gradient-to-r from-amber-500 to-orange-500 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 z-50 max-w-md"
+              exit={{ opacity: 0, y: 40, scale: 0.95 }}
+              transition={{ type: 'spring', damping: 22, stiffness: 300 }}
+              className="fixed bottom-28 left-1/2 -translate-x-1/2 bg-neutral-900 dark:bg-white text-white dark:text-black px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 z-50 max-w-md"
               role="alert"
               aria-live="polite"
             >
-              <AlertCircle size={20} />
+              <AlertCircle size={18} className="shrink-0" />
               <span className="font-medium text-sm leading-relaxed">{error}</span>
               <button
                 onClick={() => setError(null)}
-                className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
+                className="p-1.5 hover:bg-white/20 dark:hover:bg-black/10 rounded-lg transition-colors shrink-0"
                 aria-label="Dismiss error"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+                <X size={15} />
               </button>
             </motion.div>
           )}
         </AnimatePresence>
-
       </main>
     </div>
   );
@@ -375,6 +390,7 @@ const App = () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // Mount
 // ─────────────────────────────────────────────────────────────────────────────
+
 const container = document.getElementById('root');
 if (container) {
   const root = createRoot(container);
@@ -383,6 +399,6 @@ if (container) {
       <ErrorBoundary>
         <App />
       </ErrorBoundary>
-    </React.StrictMode>
+    </React.StrictMode>,
   );
 }

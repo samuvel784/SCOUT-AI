@@ -1,61 +1,67 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-const GITHUB_API = 'https://api.github.com/repos/samuvel784/AI-Contexts/contents';
+export interface KnowledgeFile {
+  name: string;
+  size: number;
+}
 
-async function fetchContextFileNames(): Promise<string[]> {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
-    const resp = await fetch(GITHUB_API, {
-      headers: { Accept: 'application/vnd.github.v3+json' },
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    if (!resp.ok) return [];
-    const files: Array<{ name: string; type: string }> = await resp.json();
-    return files.filter(f => f.type === 'file' && f.name.endsWith('.md')).map(f => f.name);
-  } catch {
-    return [];
-  }
+async function fetchKnowledge(fresh: boolean): Promise<KnowledgeFile[]> {
+  const response = await fetch(`/api/knowledge${fresh ? '?fresh=1' : ''}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) throw new Error(`Knowledge request failed (${response.status})`);
+  const data = (await response.json()) as { ok?: boolean; files?: KnowledgeFile[] };
+  if (!data.ok) throw new Error('Knowledge unavailable');
+  return Array.isArray(data.files) ? data.files : [];
 }
 
 interface ContextState {
-  fileNames: string[];
+  files: KnowledgeFile[];
   isLoading: boolean;
   error: string | null;
-  knowledgeDeleted: boolean;
-  loadFileNames: () => Promise<void>;
-  clearFileNames: () => void;
+  lastLoaded: number | null;
+  /** Set after a manual reload so the next chat request bypasses cache. */
+  freshRequested: boolean;
+
+  loadKnowledge: (fresh?: boolean) => Promise<void>;
+  consumeFresh: () => boolean;
 }
 
 export const useContextStore = create<ContextState>()(
   persist(
-    (set) => ({
-      fileNames: [],
+    (set, get) => ({
+      files: [],
       isLoading: false,
       error: null,
-      knowledgeDeleted: false,
+      lastLoaded: null,
+      freshRequested: false,
 
-      loadFileNames: async () => {
+      loadKnowledge: async (fresh = false) => {
         set({ isLoading: true, error: null });
         try {
-          const names = await fetchContextFileNames();
-          set({ fileNames: names, isLoading: false, knowledgeDeleted: false });
+          const files = await fetchKnowledge(fresh);
+          set({
+            files,
+            isLoading: false,
+            lastLoaded: Date.now(),
+            ...(fresh ? { freshRequested: true } : {}),
+          });
         } catch (err) {
-          console.error('[context] Failed to load context file names:', err);
-          set({ error: 'Failed to load context', isLoading: false });
+          console.error('[knowledge] Failed to load notes:', err);
+          set({ error: 'Could not load notes', isLoading: false });
         }
       },
 
-      clearFileNames: () => set({ fileNames: [], error: null, knowledgeDeleted: true }),
+      consumeFresh: () => {
+        const fresh = get().freshRequested;
+        if (fresh) set({ freshRequested: false });
+        return fresh;
+      },
     }),
     {
       name: 'scout-context-storage',
-      partialize: (state) => ({
-        fileNames: state.fileNames,
-        knowledgeDeleted: state.knowledgeDeleted,
-      }),
-    }
-  )
+      partialize: (state) => ({ files: state.files, lastLoaded: state.lastLoaded }),
+    },
+  ),
 );

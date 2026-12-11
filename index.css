@@ -12,29 +12,38 @@
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    height: 100%;
+  }
+
   body {
     @apply bg-white text-black dark:bg-[#070714] dark:text-white transition-colors duration-500 font-sans antialiased;
+    height: 100%;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
-  
+
   ::selection {
     @apply bg-black text-white dark:bg-white dark:text-black;
   }
-  
-  html {
-    scroll-behavior: smooth;
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-black/60 dark:outline-white/60;
   }
 }
 
 #root {
   position: relative;
   z-index: 1;
+  height: 100%;
 }
 
 @layer components {
   .glass {
-    @apply bg-white/90 dark:bg-black/90 backdrop-blur-2xl border-black/5 dark:border-white/5;
+    @apply bg-white/85 dark:bg-black/80 backdrop-blur-2xl border-black/5 dark:border-white/5;
   }
-  
+
   .premium-card {
     @apply bg-white dark:bg-black border border-black/10 dark:border-white/10 shadow-sm hover:shadow-md transition-all duration-300;
   }
@@ -44,14 +53,52 @@
     @apply prose-headings:font-display prose-headings:tracking-tight prose-headings:text-black dark:prose-headings:text-white;
     @apply prose-p:leading-relaxed prose-p:text-neutral-800 dark:prose-p:text-neutral-200;
     @apply prose-strong:text-black dark:prose-strong:text-white;
-    @apply prose-code:text-black dark:prose-code:text-white prose-code:bg-neutral-100 dark:prose-code:bg-neutral-900 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:before:content-none prose-code:after:content-none;
+    @apply prose-a:text-blue-600 dark:prose-a:text-blue-400;
+    @apply prose-code:text-black dark:prose-code:text-white prose-code:bg-neutral-100 dark:prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:before:content-none prose-code:after:content-none;
+    @apply prose-blockquote:border-l-black/20 dark:prose-blockquote:border-l-white/20 prose-blockquote:text-black/60 dark:prose-blockquote:text-white/60;
+    @apply prose-hr:border-black/10 dark:prose-hr:border-white/10;
   }
+
+  .prose-custom table {
+    @apply w-full text-sm border-collapse overflow-hidden rounded-lg;
+  }
+  .prose-custom th {
+    @apply text-left font-semibold border-b border-black/15 dark:border-white/15 px-3 py-2 bg-black/[0.03] dark:bg-white/[0.04];
+  }
+  .prose-custom td {
+    @apply border-b border-black/5 dark:border-white/5 px-3 py-2 align-top;
+  }
+  .prose-custom ul.contains-task-list {
+    @apply list-none pl-0;
+  }
+  .prose-custom input[type="checkbox"] {
+    @apply mr-2 align-middle;
+  }
+}
+
+/* Thin, unobtrusive scrollbars */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.18);
+  border-radius: 9999px;
+}
+.dark .scrollbar-thin {
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+.dark .scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
 }
 
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
-
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -61,7 +108,6 @@
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
-
 .animate-fade-in {
   animation: fadeIn 0.6s cubic-bezier(0.23, 1, 0.32, 1) forwards;
 }
@@ -70,7 +116,6 @@
   from { transform: translateX(-20px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
-
 .animate-slide-in {
   animation: slideIn 0.5s cubic-bezier(0.23, 1, 0.32, 1) forwards;
 }
@@ -79,7 +124,6 @@
   0%, 100% { transform: translateY(0px); }
   50% { transform: translateY(-12px); }
 }
-
 .animate-float {
   animation: float 4s ease-in-out infinite;
 }
@@ -88,25 +132,17 @@
   0%, 100% { opacity: 0.3; transform: scale(0.95); }
   50% { opacity: 0.7; transform: scale(1.05); }
 }
-
 .animate-pulse-glow {
   animation: pulse-glow 3s ease-in-out infinite;
 }
 
-@layer utilities {
-  .transition-colors {
-    transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
-  }
-  
-  .duration-300 {
-    transition-duration: 300ms;
-  }
-  
-  .duration-400 {
-    transition-duration: 400ms;
-  }
-  
-  .duration-500 {
-    transition-duration: 500ms;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

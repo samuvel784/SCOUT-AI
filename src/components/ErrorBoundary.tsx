@@ -13,7 +13,7 @@ interface State {
 export class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
-    error: null
+    error: null,
   };
 
   public static getDerivedStateFromError(error: Error): State {
@@ -31,26 +31,26 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
-      const errorMessage = this.state.error?.message || "An unexpected error occurred. I apologize for any inconvenience!";
+      const errorMessage = this.state.error?.message || 'An unexpected error occurred.';
 
       return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
-          <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-8 text-center">
-            <div className="w-16 h-16 bg-red-100 dark:bg-red-900/20 rounded-2xl flex items-center justify-center text-red-600 dark:text-red-400 mx-auto mb-6">
-              <AlertCircle size={32} />
+        <div className="min-h-screen flex items-center justify-center bg-white dark:bg-black p-4">
+          <div className="max-w-md w-full bg-white dark:bg-neutral-950 rounded-3xl shadow-2xl border border-black/10 dark:border-white/10 p-8 text-center">
+            <div className="w-14 h-14 bg-red-500/10 rounded-2xl flex items-center justify-center text-red-500 mx-auto mb-6">
+              <AlertCircle size={28} />
             </div>
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white mb-2 uppercase tracking-tight">
-              Oops! Something went wrong
+            <h2 className="text-xl font-black text-black dark:text-white mb-2 uppercase tracking-tight">
+              Something went wrong
             </h2>
-            <p className="text-slate-500 dark:text-slate-400 mb-8 text-sm leading-relaxed">
+            <p className="text-black/50 dark:text-white/50 mb-7 text-sm leading-relaxed break-words">
               {errorMessage}
             </p>
             <button
               onClick={this.handleReset}
-              className="w-full flex items-center justify-center gap-2 py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold transition-all shadow-lg shadow-indigo-600/20"
+              className="w-full flex items-center justify-center gap-2 py-3.5 bg-black dark:bg-white text-white dark:text-black rounded-2xl font-bold text-xs uppercase tracking-wider transition-all hover:opacity-90"
             >
-              <RotateCcw size={20} />
-              Reload Application
+              <RotateCcw size={16} />
+              Reload application
             </button>
           </div>
         </div>
