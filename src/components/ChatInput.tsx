@@ -179,7 +179,7 @@ export const ChatInput = ({ onSend, onStop, isLoading, quotaCooldown }: ChatInpu
         <div className="relative group">
           <div className="absolute -inset-1 bg-black/5 dark:bg-white/5 rounded-[2rem] opacity-0 group-focus-within:opacity-100 blur-xl transition-all duration-500" />
 
-          <div className="relative flex flex-col gap-2 bg-white dark:bg-neutral-950 border border-black/10 dark:border-white/10 focus-within:border-black/30 dark:focus-within:border-white/30 p-2.5 transition-all duration-300 shadow-lg shadow-black/5 dark:shadow-none rounded-[1.75rem]">
+          <div className="relative flex flex-col gap-2 bg-white dark:bg-neutral-950 border-2 border-black/25 dark:border-white/35 focus-within:border-black/70 dark:focus-within:border-white/70 focus-within:ring-2 focus-within:ring-black/10 dark:focus-within:ring-white/15 p-2.5 transition-all duration-300 shadow-lg shadow-black/5 dark:shadow-none rounded-[1.75rem]">
             <AnimatePresence>
               {image && (
                 <motion.div
