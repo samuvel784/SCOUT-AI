@@ -3,9 +3,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { handleChat, type ChatResponseLike } from './api/_lib/chat-core'
-import { handleKnowledge } from './api/_lib/knowledge-core'
-import healthHandler from './api/health'
+import { handleChat, type ChatResponseLike } from './lib/chat-core'
+import { handleKnowledge } from './lib/knowledge-core'
+import healthHandler from './lib/entries/health'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 

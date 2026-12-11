@@ -75,7 +75,7 @@ POST /api/chat (SSE)
    └─ stream deltas → browser
 ```
 
-- **Dev**: Vite middleware runs the exact same handler (`api/_lib/chat-core.ts`).
+- **Dev**: Vite middleware runs the exact same handler (`lib/chat-core.ts`).
 - **Production**: the Vercel function (`api/chat.ts`) wraps the same handler.
 - **Notes**: read from disk in dev; baked into a generated module at build time for Vercel.
 - **Prompt-injection defense**: immutable directives, output sanitization, and system-prompt leak detection.
@@ -106,24 +106,29 @@ SCOUT-AI/
 │   ├── _README.md              # setup guide (ignored by the loader)
 │   └── _TEMPLATE.md            # copy + rename
 ├── scripts/
-│   └── sync-context.mjs        # bundles context/ for production builds
-├── api/                        # exactly 3 Vercel serverless functions
-│   ├── chat.ts                 # streaming chat entry
-│   ├── knowledge.ts            # knowledge status entry
-│   ├── health.ts               # health/readiness entry
-│   └── _lib/                   # helpers — "_" means Vercel won't deploy as functions
-│       ├── chat-core.ts        # shared request handler (SSE)
-│       ├── knowledge-core.ts   # shared knowledge endpoint
-│       ├── context.ts          # local loader + retrieval
-│       ├── context.generated.ts# auto-generated (do not edit)
-│       ├── gemini.ts           # Gemini streaming/fallback client
-│       ├── persona.ts          # system prompt
-│       ├── validate.ts
-│       ├── rate-limit.ts
-│       ├── retry.ts
-│       ├── cors.ts
-│       ├── errors.ts
-│       └── logger.ts
+│   ├── sync-context.mjs        # bundles context/ into lib/context.generated.ts
+│   └── build-api.mjs           # bundles lib/entries/* into the 3 api/ functions
+├── lib/                        # server-side source (not deployed as functions)
+│   ├── chat-core.ts            # shared request handler (SSE)
+│   ├── knowledge-core.ts       # shared knowledge endpoint
+│   ├── context.ts              # local loader + retrieval
+│   ├── context.generated.ts    # auto-generated (do not edit)
+│   ├── gemini.ts               # Gemini streaming/fallback client
+│   ├── persona.ts              # system prompt
+│   ├── validate.ts
+│   ├── rate-limit.ts
+│   ├── retry.ts
+│   ├── cors.ts
+│   ├── errors.ts
+│   ├── logger.ts
+│   └── entries/                # entry sources for the three functions
+│       ├── chat.ts
+│       ├── knowledge.ts
+│       └── health.ts
+├── api/                        # exactly 3 deployable Vercel functions
+│   ├── chat.ts                 # auto-generated, self-contained bundle
+│   ├── knowledge.ts            # auto-generated, self-contained bundle
+│   └── health.ts               # auto-generated, self-contained bundle
 ├── src/
 │   ├── components/             # UI components
 │   ├── config/                 # app constants
@@ -171,7 +176,7 @@ npm run lint        # TypeScript check
 3. Add `GEMINI_API_KEY` (and optional extra keys) in Environment Variables.
 4. Deploy.
 
-The `prebuild` step bundles `context/` into the server functions. When you change notes, redeploy.
+The `prebuild` step (1) bundles `context/` into `lib/context.generated.ts` and (2) compiles the three self-contained files in `api/` from `lib/entries/`. This keeps `api/` at exactly **3 serverless functions**, inside Vercel Hobby's 12-function limit. When you change notes or server code, redeploy.
 
 > **Streaming note:** Vercel's free (Hobby) plan caps function duration. SCOUT streams within that window and degrades gracefully; longer answers may need a Pro plan (the function requests `maxDuration: 60`).
 

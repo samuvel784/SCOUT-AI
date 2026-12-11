@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // SCOUT AI — client-side copy
-// The system prompt lives server-side in api/_lib/persona.ts.
+// The system prompt lives server-side in lib/persona.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const WELCOME_MESSAGE = `Hey! I'm SCOUT — Sam's AI assistant.

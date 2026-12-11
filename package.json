@@ -4,12 +4,13 @@
   "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node scripts/sync-context.mjs",
+    "predev": "node scripts/sync-context.mjs && node scripts/build-api.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/sync-context.mjs",
+    "prebuild": "node scripts/sync-context.mjs && node scripts/build-api.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "context:build": "node scripts/sync-context.mjs",
+    "api:build": "node scripts/build-api.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "tsc --noEmit"
