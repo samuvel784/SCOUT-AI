@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { handleChat } from '../lib/chat-core';
+import { handleChat } from './_lib/chat-core';
 
 // Allow the streamed answer a little room on Pro plans; Hobby caps this lower.
 export const config = { maxDuration: 60 };

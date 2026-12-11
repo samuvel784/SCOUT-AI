@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateChatRequest } from '../lib/validate';
+import { validateChatRequest } from '../api/_lib/validate';
 
 describe('validateChatRequest', () => {
   it('accepts a valid request', () => {
